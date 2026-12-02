@@ -13,7 +13,7 @@ import (
 )
 
 var appSyncURLPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(https://[a-z0-9]+\.appsync-api\.[a-z0-9-]+\.amazonaws\.com/graphql)`),
+	regexp.MustCompile(`(?i)(https://[a-z0-9]+\.appsync-api\.[a-z0-9-]+\.amazonaws\.com/graphql)`),
 }
 
 type AppSyncValidator struct {
@@ -45,7 +45,7 @@ func (v *AppSyncValidator) Validate(ctx context.Context, match *types.Match) (*t
 
 	endpoint := v.overrideURL
 	if endpoint == "" {
-		endpoint = extractAppSyncURL(match.Snippet)
+		endpoint = searchSnippet(match.Snippet, appSyncURLPatterns)
 	}
 	if endpoint == "" {
 		return types.NewValidationResult(types.StatusUndetermined, 0, "AppSync GraphQL endpoint not found in context"), nil
@@ -75,14 +75,3 @@ func (v *AppSyncValidator) Validate(ctx context.Context, match *types.Match) (*t
 	}
 }
 
-func extractAppSyncURL(snippet types.Snippet) string {
-	parts := [][]byte{snippet.Before, snippet.Matching, snippet.After}
-	for _, pattern := range appSyncURLPatterns {
-		for _, part := range parts {
-			if m := pattern.FindSubmatch(part); len(m) >= 2 {
-				return string(m[1])
-			}
-		}
-	}
-	return ""
-}

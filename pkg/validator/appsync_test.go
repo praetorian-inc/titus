@@ -79,7 +79,7 @@ func TestAppSync_CanValidate(t *testing.T) {
 	assert.False(t, v.CanValidate("kingfisher.other.1"))
 }
 
-func TestExtractAppSyncURL(t *testing.T) {
+func TestAppSyncURLExtraction(t *testing.T) {
 	tests := []struct {
 		name    string
 		snippet types.Snippet
@@ -96,6 +96,11 @@ func TestExtractAppSyncURL(t *testing.T) {
 			want:    "https://xyz789.appsync-api.eu-west-1.amazonaws.com/graphql",
 		},
 		{
+			name:    "case insensitive",
+			snippet: types.Snippet{Before: []byte("HTTPS://ABC123.APPSYNC-API.US-EAST-1.AMAZONAWS.COM/GRAPHQL")},
+			want:    "HTTPS://ABC123.APPSYNC-API.US-EAST-1.AMAZONAWS.COM/GRAPHQL",
+		},
+		{
 			name:    "no match",
 			snippet: types.Snippet{Before: []byte("https://api.example.com/graphql")},
 			want:    "",
@@ -103,7 +108,7 @@ func TestExtractAppSyncURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, extractAppSyncURL(tt.snippet))
+			assert.Equal(t, tt.want, searchSnippet(tt.snippet, appSyncURLPatterns))
 		})
 	}
 }

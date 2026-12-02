@@ -13,7 +13,6 @@ import (
 
 var azureSearchURLPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(https://[a-z0-9-]+\.search\.windows\.net/indexes/[a-z0-9-]+)`),
-	regexp.MustCompile(`(?i)(https://[a-z0-9-]+\.search\.windows\.net)`),
 }
 
 type AzureSearchValidator struct {
@@ -45,7 +44,7 @@ func (v *AzureSearchValidator) Validate(ctx context.Context, match *types.Match)
 
 	searchURL := v.overrideURL
 	if searchURL == "" {
-		searchURL = extractAzureSearchURL(match.Snippet)
+		searchURL = searchSnippet(match.Snippet, azureSearchURLPatterns)
 	}
 	if searchURL == "" {
 		return types.NewValidationResult(types.StatusUndetermined, 0, "Azure Search URL not found in context"), nil
@@ -74,14 +73,3 @@ func (v *AzureSearchValidator) Validate(ctx context.Context, match *types.Match)
 	}
 }
 
-func extractAzureSearchURL(snippet types.Snippet) string {
-	parts := [][]byte{snippet.Before, snippet.Matching, snippet.After}
-	for _, pattern := range azureSearchURLPatterns {
-		for _, part := range parts {
-			if m := pattern.FindSubmatch(part); len(m) >= 2 {
-				return string(m[1])
-			}
-		}
-	}
-	return ""
-}

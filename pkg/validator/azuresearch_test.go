@@ -79,7 +79,7 @@ func TestAzureSearch_CanValidate(t *testing.T) {
 	assert.False(t, v.CanValidate("kingfisher.other.1"))
 }
 
-func TestExtractAzureSearchURL(t *testing.T) {
+func TestAzureSearchURLExtraction(t *testing.T) {
 	tests := []struct {
 		name    string
 		snippet types.Snippet
@@ -91,9 +91,9 @@ func TestExtractAzureSearchURL(t *testing.T) {
 			want:    "https://myservice.search.windows.net/indexes/myindex",
 		},
 		{
-			name:    "base URL only",
+			name:    "base URL without index returns empty",
 			snippet: types.Snippet{After: []byte("url=https://svc123.search.windows.net")},
-			want:    "https://svc123.search.windows.net",
+			want:    "",
 		},
 		{
 			name:    "no match",
@@ -103,7 +103,7 @@ func TestExtractAzureSearchURL(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, extractAzureSearchURL(tt.snippet))
+			assert.Equal(t, tt.want, searchSnippet(tt.snippet, azureSearchURLPatterns))
 		})
 	}
 }
