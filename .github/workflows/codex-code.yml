@@ -14,7 +14,7 @@ on:
 
 jobs:
   codex-review:
-    uses: praetorian-inc/public-workflows/.github/workflows/codex-code.yml@bea437fe87b9c4f67a891d7c6539e7bcdbe988e9  # v2.21.21
+    uses: praetorian-inc/public-workflows/.github/workflows/codex-code.yml@762c3dc15cca787f4b08008448507264e4dfd823  # v2.21.29
     permissions:
       contents: read
       pull-requests: write
