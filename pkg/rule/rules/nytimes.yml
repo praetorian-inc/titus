@@ -6,11 +6,11 @@ rules:
       (?xi)
       (?:nytimes|new[- ]?york[- ]?times)
       (?:.|[\n\r]){0,32}?
-      \b
+      (?: ^ | [^a-z0-9_\-] )
       (?P<token>
-        [a-z0-9_\-=]{32}
+        [a-z0-9]{32}
       )
-      \b
+      (?: [^a-z0-9_\-] | $ )
     pattern_requirements:
       min_digits: 2
     min_entropy: 3.2
@@ -18,5 +18,8 @@ rules:
     examples:
       - NYTIMES_API_KEY=abcd1234efgh5678ijkl9012mnop3456
       - '"new-york-times": "zyxw9876vuts5432rqpo1098nmlk7654"'
+    negative_examples:
+      - '<a href="https://www.nytimes.com/2026/09/02/science/first-nuclear-clocks-2026-thorns-lasers.html">'
+      - '<a href="https://www.nytimes.com/2026/09/02/science/first-nuclear-clocks-2026-thorns.html">'
     references:
       - https://developer.nytimes.com/

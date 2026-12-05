@@ -2,11 +2,17 @@ rules:
   - name: Supabase Management Token
     id: kingfisher.supabase.1
     base_score: 90
+    # The prefix is lowercase and the token is a standalone value. The previous
+    # (?i) form with no boundaries matched any 44-character run of a long
+    # base64url blob that happened to contain sbp_ in any case (reCAPTCHA
+    # response tokens, GlobalProtect state tokens).
     pattern: |
-      (?xi)
+      (?x)
+      (?: ^ | [^A-Za-z0-9_-] )
       (
         sbp_[a-z0-9_-]{40}
       )
+      (?: [^A-Za-z0-9_-] | $ )
     pattern_requirements:
       min_digits: 2
     min_entropy: 3.5
@@ -14,6 +20,10 @@ rules:
     examples:
       - sbp_abcd1234efgh5678ijkl9012mnop3456qrst7890
       - sbp_1234567890abcdefghij1234567890klmnopqrst
+      - SUPABASE_ACCESS_TOKEN="sbp_1234567890abcdefghij1234567890klmnopqrst"
+    negative_examples:
+      - '<input type="hidden" name="_wpcf7_recaptcha_response" value="0cAFcWeAPtYgjmUhBel31iEl2hpChYgCfrL1spsBP_NxnyVmihA_2O76UMFxFkM_R5Kjp1vRt-1fjORS_6ilI8ihN5KXSc7Tvo_hBK">'
+      - 'token: SBP_IPZZ5FK2Z9RI19R0WYOJfljooa5lqsaj08xui6d3'
     references:
       - https://supabase.com/docs/reference/api/v1-get-an-organization
     validation:

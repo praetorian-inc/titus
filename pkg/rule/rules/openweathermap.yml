@@ -7,10 +7,11 @@ rules:
       (?:pyowm|openweather|\bowm\b)
       (?:.|[\n\r]){0,64}?
       (?:APPID=)?
+      (?: ^ | [^a-z0-9_-] )
       (?P<token>
         [a-z0-9]{32}
       )
-      \b
+      (?: [^a-z0-9_-] | $ )
     pattern_requirements:
       min_digits: 2
     min_entropy: 3.5
@@ -20,6 +21,8 @@ rules:
       - owm = '3k144a5af729351d0fc58bdrj9a21mkr'
       - openweatherapikey=c7b21d49a038e2f651ecfdb0ac9c3e1d
       - apikey=openweather:c7b21d49a038e2f651ecfdb0ac9c3e1d
+    negative_examples:
+      - 'data-x="y8F5n3_YNB-OWM-DRzrZSgqbjG3uhkWKFLf3lkr2aqxv9upctnwlavyf4r6mp6afqfj-ZfYcMMDktX"'
     references:
       - https://openweathermap.org/forecast5
       - https://openweathermap.org/appid

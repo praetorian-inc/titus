@@ -4,16 +4,22 @@ rules:
     base_score: 45
     description: Detects Voyage AI API keys used for embedding and retrieval models.
     # Matches keys starting with 'pa-' followed by 43 URL-safe base64 characters
+    # Delimited on both sides: without a left boundary, "pa-" plus 43 base64url
+    # characters is found inside most long base64url blobs by chance.
     pattern: |
       (?x)
+      (?: ^ | [^A-Za-z0-9_-] )
       (
         pa-[a-zA-Z0-9\-_]{43}
       )
-      \b
+      (?: [^A-Za-z0-9_-] | $ )
     min_entropy: 4.0
     confidence: high
     examples:
       - pa-r4yuCYCuPhNO-10Lu9aO7dR4jxUWlLmlUjm_NOVVdSs
+      - VOYAGE_API_KEY=pa-r4yuCYCuPhNO-10Lu9aO7dR4jxUWlLmlUjm_NOVVdSs
+    negative_examples:
+      - 'srcset="r7CmY-uCu3ZR1zTOlUcR64cXQLioDnpa-kHIfxIq2HZt_PlJhx2jIclHkCiHp6bR1IqfEouHgxzN-NAL5wIScGebc"'
     validation:
       type: Http
       content:
