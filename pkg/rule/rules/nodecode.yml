@@ -1,0 +1,37 @@
+rules:
+
+- name: Nodecode API Key
+  id: kingfisher.nodecode.1
+  base_score: 60
+
+  # Nodecode (https://nodecode.ai, operated by Foresight Labs) serves hosted
+  # OpenAI/Anthropic-compatible inference models (Cyber v1, Decide v1, Image v1)
+  # billed per token from a prepaid balance with optional auto top-up.
+  #
+  # Key format: literal "sk-nc-" prefix followed by 43 base64url characters
+  # (256 bits of entropy, 49 characters total).
+  pattern: |
+    (?x)
+    \b
+    (?P<key>
+      sk-nc-[A-Za-z0-9_-]{43}
+    )
+    (?:[^A-Za-z0-9_-]|$)
+
+  categories: [api, secret]
+  min_entropy: 3.5
+
+  examples:
+  - |
+      curl https://api.nodecode.ai/v1/usage \
+        -H "Authorization: Bearer sk-nc-4mZ9vT2kL8nR3pW6xY1bC5dQ7fH0jK2sA9wE3uI6oP1"
+
+  negative_examples:
+  - "Authorization: Bearer sk-nc-short"
+  - "NODECODE_API_KEY=sk-nc-"
+  - "NODECODE_API_KEY=sk-nc-YOUR_KEY_HERE"
+  - "NODECODE_API_KEY=sk-nc-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
+  references:
+  - https://nodecode.ai/docs/cyber
+  - https://nodecode.ai/docs/pricing
