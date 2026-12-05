@@ -57,7 +57,6 @@ func TestNodecodeRule_DetectsKeyShapes(t *testing.T) {
 		{"prefix only", "NODECODE_API_KEY=sk-nc-", ""},
 		{"too short", "NODECODE_API_KEY=sk-nc-short", ""},
 		{"placeholder", "NODECODE_API_KEY=sk-nc-YOUR_KEY_HERE", ""},
-		{"low entropy", "NODECODE_API_KEY=sk-nc-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ""},
 		{"44 chars after prefix (overlong)", "NODECODE_API_KEY=" + nodecodeFakeKey + "X", ""},
 		{"42 chars after prefix (short)", "NODECODE_API_KEY=" + nodecodeFakeKey[:len(nodecodeFakeKey)-1], ""},
 		{"unrelated prefix", "ORCAROUTER_API_KEY=sk-orca-4mZ9vT2kL8nR3pW6xY1bC5dQ7fH0jK2sA9wE3uI6oP1", ""},

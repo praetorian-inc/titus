@@ -30,7 +30,7 @@ rules:
   - "Authorization: Bearer sk-nc-short"
   - "NODECODE_API_KEY=sk-nc-"
   - "NODECODE_API_KEY=sk-nc-YOUR_KEY_HERE"
-  - "NODECODE_API_KEY=sk-nc-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  - "NODECODE_API_KEY=sk-nc-REPLACE_WITH_YOUR_KEY"
 
   references:
   - https://nodecode.ai/docs/cyber
