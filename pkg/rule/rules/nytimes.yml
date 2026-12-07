@@ -10,7 +10,7 @@ rules:
       (?P<token>
         [a-z0-9]{32}
       )
-      (?: [^a-z0-9_\-] | $ )
+      \b
     pattern_requirements:
       min_digits: 2
     min_entropy: 3.2

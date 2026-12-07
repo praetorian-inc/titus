@@ -2,7 +2,7 @@ rules:
   - name: Supabase Management Token
     id: kingfisher.supabase.1
     base_score: 90
-    # The prefix is lowercase and the token is a standalone value. The previous
+    # The sbp_ prefix is lowercase and the token must not continue a longer run. The previous
     # (?i) form with no boundaries matched any 44-character run of a long
     # base64url blob that happened to contain sbp_ in any case (reCAPTCHA
     # response tokens, GlobalProtect state tokens).
@@ -10,9 +10,9 @@ rules:
       (?x)
       (?: ^ | [^A-Za-z0-9_-] )
       (
-        sbp_[a-z0-9_-]{40}
+        sbp_(?i:[a-z0-9_-]{40})
       )
-      (?: [^A-Za-z0-9_-] | $ )
+      \b
     pattern_requirements:
       min_digits: 2
     min_entropy: 3.5
