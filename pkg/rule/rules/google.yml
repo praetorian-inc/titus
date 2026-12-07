@@ -181,12 +181,12 @@ rules:
     \b
     ([0-9]+-[a-z0-9_]{32}\.apps\.googleusercontent\.com)            (?# client ID )
     (?: (?s) .{0,40} )                                              (?# Arbitrary intermediate stuff; ?s causes . to match newlines )
-    \b
+    [^a-zA-Z0-9_-]                                                  (?# the secret must start a new token; \b also fired after a '-' inside one )
 
-    (?: (?i) client.?secret .{0,10} )?
+    (?: (?i) client.?secret .{0,10} [^a-zA-Z0-9_-] )?
 
     ( (?:GOCSPX-[a-zA-Z0-9_-]{28})                                  (?# prefixed client secret )
-    | (?:\b [a-zA-Z0-9_-]{24})                                      (?# non-prefixed client secret )
+    | (?:[a-zA-Z0-9_-]{24})                                         (?# non-prefixed client secret )
     )
 
     (?:[^a-zA-Z0-9_-] | $)
