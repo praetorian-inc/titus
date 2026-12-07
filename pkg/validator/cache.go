@@ -26,7 +26,10 @@ func NewValidationCache() *ValidationCache {
 // Get retrieves a cached result for the given secret.
 // Returns nil if not found.
 func (c *ValidationCache) Get(secret []byte) *types.ValidationResult {
-	key := computeCacheKey(secret)
+	return c.get(computeCacheKey(secret))
+}
+
+func (c *ValidationCache) get(key string) *types.ValidationResult {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.results[key]
@@ -34,7 +37,10 @@ func (c *ValidationCache) Get(secret []byte) *types.ValidationResult {
 
 // Set stores a validation result for the given secret.
 func (c *ValidationCache) Set(secret []byte, result *types.ValidationResult) {
-	key := computeCacheKey(secret)
+	c.set(computeCacheKey(secret), result)
+}
+
+func (c *ValidationCache) set(key string, result *types.ValidationResult) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.results[key] = result
@@ -44,4 +50,20 @@ func (c *ValidationCache) Set(secret []byte, result *types.ValidationResult) {
 func computeCacheKey(secret []byte) string {
 	h := sha256.Sum256(secret)
 	return hex.EncodeToString(h[:])
+}
+
+// Endpoint-bound verdicts must not mask missing or conflicting endpoints on
+// the next occurrence of the same key. Hash the same bytes uniqueEndpoint reads.
+func matchCacheKey(match *types.Match, secret []byte) string {
+	key := computeCacheKey(secret)
+	switch match.RuleID {
+	case appSyncRuleID, azureSearchRuleID:
+		h := sha256.New()
+		h.Write(match.Snippet.Before)
+		h.Write(match.Snippet.Matching)
+		h.Write(match.Snippet.After)
+		return match.RuleID + ":" + key + ":" + hex.EncodeToString(h.Sum(nil))
+	default:
+		return key
+	}
 }
