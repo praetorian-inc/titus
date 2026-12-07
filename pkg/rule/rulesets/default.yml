@@ -127,6 +127,7 @@ rulesets:
   - np.html.1         # HTML Password Input Pre-populated Credential
   - np.http.1         # HTTP Basic Authentication
   - np.http.2         # HTTP Bearer Token
+  - titus.http-json.1 # HTTP Basic Authentication in JSON Header Record
   - np.huggingface.1  # HuggingFace User Access Token
   - np.instagram.1    # Instagram Graph API Access Token
   - np.iterable.1     # Iterable API Key
@@ -423,6 +424,7 @@ rulesets:
   - kingfisher.openweather.1            # OpenWeather Map API Key
   - kingfisher.opsgenie.1               # OpsGenie API Key
   - kingfisher.optimizely.1             # Optimizely Personal Access Token
+  - kingfisher.orcarouter.1             # OrcaRouter Cyber Inference API Key
   - kingfisher.owlbot.1                 # Owlbot API Key
   - kingfisher.packagecloud.1           # PackageCloud API Key
   - kingfisher.pagerduty.1              # PagerDuty API Key
