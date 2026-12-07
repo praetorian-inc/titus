@@ -6,14 +6,13 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"time"
 
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
-var azureSearchURLPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(https://[a-z0-9-]+\.search\.windows\.net/indexes/[a-z0-9-]+)`),
-}
+const azureSearchRuleID = "kingfisher.azuresearch.key.1"
+
+var azureSearchURL = regexp.MustCompile(`(?i)https://[a-z0-9-]+\.search\.windows\.net/indexes/[a-z0-9_-]+`)
 
 type AzureSearchValidator struct {
 	client      *http.Client
@@ -21,19 +20,17 @@ type AzureSearchValidator struct {
 }
 
 func NewAzureSearchValidator() *AzureSearchValidator {
-	return &AzureSearchValidator{
-		client: &http.Client{Timeout: 30 * time.Second},
-	}
+	return NewAzureSearchValidatorWithClient(nil, "")
 }
 
 func NewAzureSearchValidatorWithClient(client *http.Client, overrideURL string) *AzureSearchValidator {
-	return &AzureSearchValidator{client: client, overrideURL: overrideURL}
+	return &AzureSearchValidator{client: endpointClient(client), overrideURL: overrideURL}
 }
 
 func (v *AzureSearchValidator) Name() string { return "azuresearch" }
 
 func (v *AzureSearchValidator) CanValidate(ruleID string) bool {
-	return ruleID == "kingfisher.azuresearch.key.1"
+	return ruleID == azureSearchRuleID
 }
 
 func (v *AzureSearchValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
@@ -44,10 +41,10 @@ func (v *AzureSearchValidator) Validate(ctx context.Context, match *types.Match)
 
 	searchURL := v.overrideURL
 	if searchURL == "" {
-		searchURL = searchSnippet(match.Snippet, azureSearchURLPatterns)
+		searchURL = uniqueEndpoint(match.Snippet, azureSearchURL)
 	}
 	if searchURL == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "Azure Search URL not found in context"), nil
+		return types.NewValidationResult(types.StatusUndetermined, 0, "Azure Search URL not found or ambiguous in context"), nil
 	}
 
 	url := searchURL + "/docs?search=%2a&$top=0&api-version=2024-07-01"
@@ -72,4 +69,3 @@ func (v *AzureSearchValidator) Validate(ctx context.Context, match *types.Match)
 		return types.NewValidationResult(types.StatusUndetermined, 0.5, fmt.Sprintf("unexpected status: HTTP %d", resp.StatusCode)), nil
 	}
 }
-

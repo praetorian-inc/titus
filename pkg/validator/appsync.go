@@ -7,14 +7,13 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
-var appSyncURLPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(https://[a-z0-9]+\.appsync-api\.[a-z0-9-]+\.amazonaws\.com/graphql)`),
-}
+const appSyncRuleID = "np.appsync.1"
+
+var appSyncURL = regexp.MustCompile(`(?i)https://[a-z0-9]+\.appsync-api\.[a-z0-9-]+\.amazonaws\.com/graphql`)
 
 type AppSyncValidator struct {
 	client      *http.Client
@@ -22,19 +21,17 @@ type AppSyncValidator struct {
 }
 
 func NewAppSyncValidator() *AppSyncValidator {
-	return &AppSyncValidator{
-		client: &http.Client{Timeout: 30 * time.Second},
-	}
+	return NewAppSyncValidatorWithClient(nil, "")
 }
 
 func NewAppSyncValidatorWithClient(client *http.Client, overrideURL string) *AppSyncValidator {
-	return &AppSyncValidator{client: client, overrideURL: overrideURL}
+	return &AppSyncValidator{client: endpointClient(client), overrideURL: overrideURL}
 }
 
 func (v *AppSyncValidator) Name() string { return "appsync" }
 
 func (v *AppSyncValidator) CanValidate(ruleID string) bool {
-	return ruleID == "np.appsync.1"
+	return ruleID == appSyncRuleID
 }
 
 func (v *AppSyncValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
@@ -45,10 +42,10 @@ func (v *AppSyncValidator) Validate(ctx context.Context, match *types.Match) (*t
 
 	endpoint := v.overrideURL
 	if endpoint == "" {
-		endpoint = searchSnippet(match.Snippet, appSyncURLPatterns)
+		endpoint = uniqueEndpoint(match.Snippet, appSyncURL)
 	}
 	if endpoint == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "AppSync GraphQL endpoint not found in context"), nil
+		return types.NewValidationResult(types.StatusUndetermined, 0, "AppSync GraphQL endpoint not found or ambiguous in context"), nil
 	}
 
 	body := `{"query":"{ __typename }"}`
@@ -74,4 +71,3 @@ func (v *AppSyncValidator) Validate(ctx context.Context, match *types.Match) (*t
 		return types.NewValidationResult(types.StatusUndetermined, 0.5, fmt.Sprintf("unexpected status: HTTP %d", resp.StatusCode)), nil
 	}
 }
-

@@ -201,6 +201,8 @@ titus scan path/to/code --validate
 
 Validation runs concurrently (4 workers by default, configurable with `--validate-workers`) and marks each finding as confirmed, denied, or unknown.
 
+AppSync and Azure Search keys are checked only when the surrounding snippet identifies one distinct service endpoint (including the index for Azure Search). Missing or ambiguous endpoints and HTTP redirects leave the result unknown; Titus does not follow redirects with these keys.
+
 ### Filtering Detection Rules
 
 ```bash
