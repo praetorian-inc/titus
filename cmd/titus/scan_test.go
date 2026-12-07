@@ -445,6 +445,59 @@ func TestLoadRules_CustomPathMergedWithBuiltins(t *testing.T) {
 	}
 }
 
+// writeCustomRuleFile writes a single-rule custom rules file and returns its path.
+func writeCustomRuleFile(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "custom.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`rules:
+  - name: Custom Ruleset Test Rule
+    id: custom.test.ruleset.1
+    pattern: "(?P<token>CUSTOMRS[A-Z0-9]{8})"
+    base_score: 50
+`), 0o600))
+	return path
+}
+
+// TestLoadRules_CustomPathRespectsRuleset verifies that --rules does not
+// bypass --ruleset: the builtins are still filtered by the selected ruleset
+// and the custom rules are added on top.
+func TestLoadRules_CustomPathRespectsRuleset(t *testing.T) {
+	path := writeCustomRuleFile(t)
+
+	cases := []struct {
+		ruleset  string
+		present  []string
+		excluded []string
+	}{
+		{ruleset: "default", present: []string{"custom.test.ruleset.1", "np.aws.2"}, excluded: []string{"np.aws.1", "np.aws.3"}},
+		{ruleset: "np.assets", present: []string{"custom.test.ruleset.1", "np.aws.1"}, excluded: []string{"np.aws.2"}},
+		{ruleset: "all", present: []string{"custom.test.ruleset.1", "np.aws.1", "np.aws.2"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.ruleset, func(t *testing.T) {
+			rules, err := loadRules(path, "", "", tc.ruleset, false)
+			require.NoError(t, err)
+			ids := make(map[string]bool, len(rules))
+			for _, r := range rules {
+				ids[r.ID] = true
+			}
+			for _, id := range tc.present {
+				assert.True(t, ids[id], "%s should be loaded with --ruleset %s", id, tc.ruleset)
+			}
+			for _, id := range tc.excluded {
+				assert.False(t, ids[id], "%s should not be loaded with --ruleset %s", id, tc.ruleset)
+			}
+		})
+	}
+}
+
+// TestLoadRules_CustomPathUnknownRuleset verifies that an unknown ruleset is
+// rejected even when a custom rules path is supplied.
+func TestLoadRules_CustomPathUnknownRuleset(t *testing.T) {
+	_, err := loadRules(writeCustomRuleFile(t), "", "", "bogus", false)
+	assert.ErrorContains(t, err, `unknown ruleset "bogus"`)
+}
+
 // TestLoadRules_CustomRuleMissingBaseScore_Rejected verifies that a custom rule
 // file missing the required base_score field causes loadRules to return an error
 // at load time rather than silently producing an unscored (score=0) finding.
