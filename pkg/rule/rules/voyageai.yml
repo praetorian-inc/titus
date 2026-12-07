@@ -8,7 +8,7 @@ rules:
     # characters is found inside most long base64url blobs by chance.
     pattern: |
       (?x)
-      (?: ^ | [^A-Za-z0-9_-] )
+      (?<![A-Za-z0-9_-])
       (
         pa-[a-zA-Z0-9\-_]{43}
       )

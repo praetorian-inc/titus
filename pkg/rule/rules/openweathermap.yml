@@ -7,7 +7,7 @@ rules:
       (?:pyowm|openweather|\bowm\b)
       (?:.|[\n\r]){0,64}?
       (?:APPID=)?
-      (?: ^ | [^a-z0-9_-] )
+      (?<![a-z0-9_-])
       (?P<token>
         [a-z0-9]{32}
       )

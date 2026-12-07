@@ -208,7 +208,6 @@ rules:
       };
 
 
-
 - name: Google API Key (Base64 Encoded)
   id: np.google.7
   base_score: 55
