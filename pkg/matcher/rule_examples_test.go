@@ -38,7 +38,7 @@ type exampleBaseline struct {
 }
 
 // knownExampleFailures is the burn-down list for LAB-6096: rules that cannot
-// detect the examples they document. 19 rules remain of the 533 carrying examples.
+// detect the examples they document. 18 rules remain of the 533 carrying examples.
 //
 // TO FIX A RULE, DELETE ITS LINE HERE. TestRuleExamples_KnownFailuresMatchBaseline
 // fails if a listed rule's failures no longer match exactly, so the list cannot
@@ -70,7 +70,6 @@ var knownExampleFailures = map[string]exampleBaseline{
 	"kingfisher.scraperapi.1":   {regex: nil, filter: []int{1}, total: 2},
 	"kingfisher.sendbird.2":     {regex: nil, filter: []int{0}, total: 1},
 	"kingfisher.vercel.1":       {regex: nil, filter: []int{0, 1, 3}, total: 4},
-	"np.redis.1":                {regex: []int{3}, filter: nil, total: 4},
 }
 
 // exampleOutcome reports which of a rule's examples fail, and at which stage.
