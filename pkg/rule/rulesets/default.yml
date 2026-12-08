@@ -130,6 +130,7 @@ rulesets:
   - np.huggingface.1  # HuggingFace User Access Token
   - np.instagram.1    # Instagram Graph API Access Token
   - np.iterable.1     # Iterable API Key
+  - np.jamf.1         # JAMF Pro Credential
   - np.jenkins.1      # Jenkins Token or Crumb
   - np.jenkins.2      # Jenkins Setup Admin Password
   - np.jina.1         # Jina Search Foundation API Key
@@ -199,6 +200,8 @@ rulesets:
   - np.slack.4        # Slack User Token
   - np.slack.5        # Slack App Token
   - np.slack.6        # Slack Legacy Bot Token
+  - np.slack.7        # Slack Workflow Webhook
+  - np.slack.8        # Slack Trigger URL
   - np.sonarqube.1    # SonarQube Token
   - np.sourcegraph.1  # Sourcegraph Access Token
   - np.square.1       # Square Access Token
@@ -232,6 +235,7 @@ rulesets:
   - np.zendesk.1      # Zendesk API Token
   # Kingfisher rules
   - kingfisher.1password.1              # 1Password Service-Account Token
+  - kingfisher.1password.2              # 1Password Account Secret Key
   - kingfisher.ai21studio.1             # AI21 Studio API Key
   - kingfisher.airbrake.1               # Airbrake User Key
   - kingfisher.airtable.1               # Airtable Personal Access Token
@@ -308,6 +312,7 @@ rulesets:
   - kingfisher.datadog.4                # Datadog RUM Client Token
   - kingfisher.datagov.1                # Data.gov API Key
   - kingfisher.deepgram.1               # Deepgram API Key
+  - kingfisher.deepseek.1               # DeepSeek API Key
   - kingfisher.definednetworking.1      # Defined Networking API Token
   - kingfisher.deviantart.1             # DeviantArt OAuth Client Secret
   - kingfisher.diffbot.1                # Diffbot API Key
@@ -316,6 +321,7 @@ rulesets:
   - kingfisher.discord.3                # Discord Bot ID
   - kingfisher.disqus.1                 # Disqus API Key
   - kingfisher.docker.1                 # Docker Registry Credentials (auths JSON)
+  - kingfisher.drone.1                  # DroneCI Access Token
   - kingfisher.duffel.1                 # Duffel API Token
   - kingfisher.easypost.1               # EasyPost API token
   - kingfisher.elevenlabs.1             # ElevenLabs API Key
@@ -489,6 +495,8 @@ rulesets:
   - kingfisher.vercel.1                 # Vercel API Token
   - kingfisher.voyageai.api_key         # Voyage AI API Key
   - kingfisher.wandb.1                  # Weights and Biases API Key
+  - titus.wandb.1                       # Weights and Biases API Key (v1)
+  - kingfisher.xai.1                    # xAI (Grok) API Key
   - kingfisher.yandex.1                 # Yandex API Key
   - kingfisher.yelp.1                   # Yelp API Key
   - kingfisher.zhipu.1                  # Zhipu (BigModel) API Key
