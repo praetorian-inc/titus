@@ -59,7 +59,8 @@ func GitHubRepoPattern() *regexp.Regexp {
 
 // Resolve returns the actual Public or Private value given the mode string
 // ("public", "private", "auto"), target directory, and optional SCM token.
-// Always returns Public or Private (never Auto).
+// Always returns Public or Private (never Auto). An empty target names no
+// repository, so "auto" resolves it to Private.
 func Resolve(mode, target, token string) Accessibility {
 	switch strings.ToLower(mode) {
 	case "public":
@@ -71,16 +72,39 @@ func Resolve(mode, target, token string) Accessibility {
 	return detectAccessibility(target, token)
 }
 
+// ResolveRemote is Resolve for a repository known by its remote URL rather
+// than a local checkout, such as one titus clones itself: "auto" checks
+// remoteURL directly.
+func ResolveRemote(mode, remoteURL, token string) Accessibility {
+	switch strings.ToLower(mode) {
+	case "public":
+		return Public
+	case "private":
+		return Private
+	}
+	return detectRemoteAccessibility(remoteURL, token)
+}
+
 // detectAccessibility inspects the git remote of target to determine visibility.
 // Falls back to Private on any error (conservative default).
-// Detection is attempted in order: GitHub → GitLab → Bitbucket.
 func detectAccessibility(target, token string) Accessibility {
+	if target == "" {
+		// No repository to inspect. git run with no directory would read
+		// the remote of the working directory, which was not scanned.
+		return Private
+	}
 	remoteURL, err := enum.RemoteURL(context.Background(), target)
 	if err != nil {
 		// Not a git repo or no remote — assume private
 		return Private
 	}
+	return detectRemoteAccessibility(remoteURL, token)
+}
 
+// detectRemoteAccessibility determines the visibility of the repository at
+// remoteURL. Falls back to Private on any error (conservative default).
+// Detection is attempted in order: GitHub → GitLab → Bitbucket.
+func detectRemoteAccessibility(remoteURL, token string) Accessibility {
 	// GitHub
 	if m := githubRepoPattern.FindStringSubmatch(remoteURL); m != nil {
 		tok := token
