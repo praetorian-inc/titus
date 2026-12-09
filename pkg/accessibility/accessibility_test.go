@@ -46,6 +46,9 @@ func TestBitbucketRepoPattern_ParsesURLs(t *testing.T) {
 		{"https://bitbucket.org/myteam/myrepo.git", "myteam", "myrepo", true},
 		{"git@bitbucket.org:myteam/myrepo.git", "myteam", "myrepo", true},
 		{"https://bitbucket.org/myteam/myrepo", "myteam", "myrepo", true},
+		// Repository slugs may contain dots.
+		{"https://bitbucket.org/myteam/my.repo.git", "myteam", "my.repo", true},
+		{"git@bitbucket.org:myteam/docs.example.com", "myteam", "docs.example.com", true},
 		{"https://github.com/owner/repo", "", "", false},
 		{"https://gitlab.com/owner/repo", "", "", false},
 	}
