@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/praetorian-inc/titus/pkg/scanner"
+	"github.com/praetorian-inc/titus/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -256,6 +257,38 @@ func TestServer_ScanPath(t *testing.T) {
 	assert.Equal(t, 12, blobResult.Matches[0].Location.Source.Start.Column)
 	assert.Equal(t, 2, blobResult.Matches[0].Location.Source.End.Line)
 	assert.Equal(t, 65, blobResult.Matches[0].Location.Source.End.Column)
+}
+
+func TestScanBlobResult_NonUTF8SourceBytes(t *testing.T) {
+	tests := []struct {
+		name string
+		prov types.Provenance
+		want string
+	}{
+		{
+			name: "file",
+			prov: types.FileProvenance{FilePath: "/w/RSA\xd6\xd0\xce\xc4.ini"},
+			want: "/w/RSA\xd6\xd0\xce\xc4.ini",
+		},
+		{
+			name: "archive",
+			prov: types.ArchiveProvenance{ArchivePath: "/w/\xd6\xd0.zip", MemberPath: "RSA\xce\xc4.ini"},
+			want: "/w/\xd6\xd0.zip:RSA\xce\xc4.ini",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := json.Marshal(newScanBlobResult(tt.prov, nil))
+			require.NoError(t, err)
+
+			var got ScanBlobResult
+			require.NoError(t, json.Unmarshal(data, &got))
+			assert.Equal(t, []byte(tt.want), got.SourceBytes)
+			assert.NotEqual(t, tt.want, got.Source, "Source should have invalid UTF-8 replaced")
+			assert.Equal(t, tt.prov.Kind(), got.Kind)
+		})
+	}
 }
 
 func TestServer_ScanPath_EmptyDir(t *testing.T) {

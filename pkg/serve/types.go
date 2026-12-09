@@ -69,9 +69,10 @@ type ScanGitPayload struct {
 
 // ScanBlobResult is a streaming result for a single blob with matches
 type ScanBlobResult struct {
-	Source  string         `json:"source"`
-	Kind    string         `json:"kind"`
-	Matches []*types.Match `json:"matches"`
+	Source      string         `json:"source"`
+	SourceBytes []byte         `json:"source_bytes"` // raw path bytes; Source replaces invalid UTF-8 with U+FFFD
+	Kind        string         `json:"kind"`
+	Matches     []*types.Match `json:"matches"`
 }
 
 // ScanDoneData is the final message after a scan_path or scan_git completes
