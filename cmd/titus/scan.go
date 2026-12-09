@@ -842,9 +842,19 @@ func createDockerEnumerator(image string) (enum.Enumerator, error) {
 // repoTarget holds parsed repository URL information.
 type repoTarget struct {
 	Platform string // "github" or "gitlab"
-	Owner    string // org/user
+	Owner    string // org/user, or a GitLab group path such as "group/subgroup"
 	Repo     string // repository/project name
 	FullPath string // "owner/repo"
+}
+
+// gitlabReservedNames are the single-segment PROJECT_WILDCARD_ROUTES in
+// GitLab's lib/gitlab/path_regex.rb. No subgroup or project may use them as
+// its name, so in a URL they always start a page inside a project.
+var gitlabReservedNames = map[string]bool{
+	"-": true, "badges": true, "blame": true, "blob": true, "builds": true,
+	"commits": true, "create": true, "create_dir": true, "edit": true,
+	"files": true, "find_file": true, "new": true, "preview": true,
+	"raw": true, "refs": true, "tree": true, "update": true, "wikis": true,
 }
 
 // parseRepoURL detects if a target string is a GitHub or GitLab repository reference.
@@ -854,13 +864,22 @@ type repoTarget struct {
 //   - https://github.com/owner/repo.git
 //   - gitlab.com/namespace/project
 //   - https://gitlab.com/namespace/project
+//   - https://gitlab.com/group/subgroup/project
+//
+// A query string or fragment is ignored, as is a page inside the repository
+// (".../tree/main" on GitHub, ".../-/tree/main" or ".../tree/main" on GitLab).
 func parseRepoURL(target string) (repoTarget, bool) {
 	// Strip common URL prefixes
 	cleaned := target
 	cleaned = strings.TrimPrefix(cleaned, "https://")
 	cleaned = strings.TrimPrefix(cleaned, "http://")
-	cleaned = strings.TrimSuffix(cleaned, ".git")
+	// A URL copied from the browser may end in "?tab=readme-ov-file" or
+	// "#readme"; neither is part of the repository path.
+	if i := strings.IndexAny(cleaned, "?#"); i >= 0 {
+		cleaned = cleaned[:i]
+	}
 	cleaned = strings.TrimSuffix(cleaned, "/")
+	cleaned = strings.TrimSuffix(cleaned, ".git")
 
 	parts := strings.SplitN(cleaned, "/", 4) // host/owner/repo[/extra]
 	if len(parts) < 3 {
@@ -877,6 +896,20 @@ func parseRepoURL(target string) (repoTarget, bool) {
 		platform = "github"
 	case "gitlab.com":
 		platform = "gitlab"
+		// A GitLab project can sit in nested subgroups
+		// ("group/subgroup/project"). The project path runs up to the first
+		// segment after the top-level group that no subgroup or project may
+		// take as its name, such as "-" in ".../project/-/tree/main" or
+		// "tree" in the older ".../project/tree/main".
+		segs := strings.Split(strings.Join(parts[1:], "/"), "/")
+		n := 1
+		for n < len(segs) && segs[n] != "" && !gitlabReservedNames[strings.ToLower(segs[n])] {
+			n++
+		}
+		if n < 2 {
+			return repoTarget{}, false
+		}
+		owner, repo = strings.Join(segs[:n-1], "/"), segs[n-1]
 	default:
 		return repoTarget{}, false
 	}
