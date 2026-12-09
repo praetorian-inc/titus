@@ -42,14 +42,17 @@ var (
 )
 
 // githubRepoPattern matches "github.com/owner/repo" (with or without .git suffix).
-var githubRepoPattern = regexp.MustCompile(`github\.com[:/]([^/]+)/([^/.]+?)(?:\.git)?$`)
+// Repository names may contain dots ("vercel/next.js"), so only a trailing
+// ".git" is stripped.
+var githubRepoPattern = regexp.MustCompile(`github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$`)
 
 // gitlabRepoPattern matches "gitlab.com/owner/repo" or nested groups like
 // "gitlab.com/group/subgroup/repo" (with or without .git suffix).
 var gitlabRepoPattern = regexp.MustCompile(`gitlab\.com[:/](.+?)(?:\.git)?$`)
 
 // bitbucketRepoPattern matches "bitbucket.org/workspace/repo" (with or without .git suffix).
-var bitbucketRepoPattern = regexp.MustCompile(`bitbucket\.org[:/]([^/]+)/([^/.]+?)(?:\.git)?$`)
+// Repository slugs may contain dots, so only a trailing ".git" is stripped.
+var bitbucketRepoPattern = regexp.MustCompile(`bitbucket\.org[:/]([^/]+)/([^/]+?)(?:\.git)?$`)
 
 // GitHubRepoPattern returns the compiled regular expression used to extract
 // owner and repo from a GitHub remote URL. Exported for CLI wrapper use.
