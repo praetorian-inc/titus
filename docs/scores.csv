@@ -174,6 +174,7 @@ kingfisher.friendli.1,55,medium,Friendli.ai API key; LLM inference provider with
 np.groq.1,50,medium,Groq API key; ultra-fast inference but currently generous free tier and rate limits reduce worst-case billing exposure.
 np.huggingface.1,60,medium,HuggingFace User Access Token; can access and pull private models and datasets; enables IP theft of proprietary models.
 kingfisher.mistral.1,60,medium,Mistral AI API key; European LLM provider with pay-per-token commercial API.
+kingfisher.nodecode.1,70,high,Nodecode API key; zero-data-retention OpenAI-compatible inference API serving Cyber v1 (nodecode-cyber-v1) with pay-as-you-go billing.
 kingfisher.ollama.1,50,medium,Ollama hosted API key; primarily local/self-hosted tool but hosted service keys carry moderate billing risk.
 np.openai.1,70,high,OpenAI API key; GPT-4/o1 usage is expensive with high per-token costs; one of the highest financial exposure AI keys; widely targeted.
 kingfisher.openrouter.1,65,high,OpenRouter API key; proxies to many LLMs including expensive frontier models; aggregated billing across providers makes cost exposure significant.
