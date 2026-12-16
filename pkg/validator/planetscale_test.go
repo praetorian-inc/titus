@@ -106,10 +106,38 @@ func TestPlanetScaleUsernameExtraction(t *testing.T) {
 			snippet: types.Snippet{Before: []byte("some random text without planetscale info")},
 			want:    "",
 		},
+		{
+			name:    "skips Matching part to avoid self-match",
+			snippet: types.Snippet{Matching: []byte("pscale_id = a3c5fg7h2jkm")},
+			want:    "",
+		},
+		{
+			name:    "multiline config",
+			snippet: types.Snippet{Before: []byte("planetscale\n  user: hg3mrnz8v1t7")},
+			want:    "hg3mrnz8v1t7",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, searchSnippet(tt.snippet, planetScaleUsernamePatterns))
+			assert.Equal(t, tt.want, extractPlanetScaleUsername(tt.snippet))
 		})
 	}
+}
+
+func TestPlanetScale_Forbidden(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+
+	v := NewPlanetScaleValidatorWithClient(server.Client(), server.URL)
+	match := &types.Match{
+		RuleID:  "kingfisher.planetscale.1",
+		Groups:  [][]byte{[]byte("bad-token-value")},
+		Snippet: types.Snippet{Before: []byte("pscale_user = a3c5fg7h2jkm")},
+	}
+	result, err := v.Validate(context.Background(), match)
+	require.NoError(t, err)
+	assert.Equal(t, types.StatusUndetermined, result.Status)
+	assert.Contains(t, result.Message, "403")
 }

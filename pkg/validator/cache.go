@@ -57,7 +57,7 @@ func computeCacheKey(secret []byte) string {
 func matchCacheKey(match *types.Match, secret []byte) string {
 	key := computeCacheKey(secret)
 	switch match.RuleID {
-	case appSyncRuleID, azureSearchRuleID:
+	case appSyncRuleID, azureSearchRuleID, planetScaleTokenRuleID:
 		h := sha256.New()
 		h.Write(match.Snippet.Before)
 		h.Write(match.Snippet.Matching)
