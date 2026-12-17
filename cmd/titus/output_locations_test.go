@@ -31,9 +31,10 @@ func locationMatch(blob string) *types.Match {
 	}
 }
 
-// C-REPORTJSON-1: every location carries exactly the 8 keys (the 7 location
-// keys plus commit_url, LAB-7527), with nulls for absent values.
-func TestToJSONLocations_EightKeysWithNulls(t *testing.T) {
+// C-REPORTJSON-1: every location carries exactly the 10 keys (the 7 location
+// keys plus commit_url, LAB-7527, plus path_bytes and absolute_path_bytes),
+// with nulls for absent values.
+func TestToJSONLocations_TenKeysWithNulls(t *testing.T) {
 	occs := []types.Occurrence{
 		{Kind: "git", Repository: "github.com/acme/api", Path: "config.yml", Commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", CommitDate: commitDate, HostRecorded: true},
 		{Kind: "file", Path: "e/f/g/h/config.yml", AbsolutePath: "/a/b/c/d/e/f/g/h/config.yml", HostRecorded: true},
@@ -45,7 +46,7 @@ func TestToJSONLocations_EightKeysWithNulls(t *testing.T) {
 	var locs []map[string]any
 	require.NoError(t, json.Unmarshal(data, &locs))
 	require.Len(t, locs, 3)
-	wantKeys := []string{"absolute_path", "commit", "commit_date", "commit_url", "host_recorded", "path", "range", "repository"}
+	wantKeys := []string{"absolute_path", "absolute_path_bytes", "commit", "commit_date", "commit_url", "host_recorded", "path", "path_bytes", "range", "repository"}
 	for _, l := range locs {
 		keys := make([]string, 0, len(l))
 		for k := range l {
@@ -108,6 +109,24 @@ func TestToJSONLocations_ExactBytesRoundTrip(t *testing.T) {
 	for i, p := range paths {
 		assert.Equal(t, p, back[i].Path)
 	}
+}
+
+// encoding/json replaces invalid UTF-8 in path and absolute_path with U+FFFD;
+// path_bytes and absolute_path_bytes keep the exact bytes.
+func TestToJSONLocations_NonUTF8PathBytes(t *testing.T) {
+	path := "RSA\xd6\xd0\xce\xc4.pem"
+	absolutePath := "/w/" + path
+	data, err := json.Marshal(toJSONLocations(locationMatch("x"), []types.Occurrence{
+		{Kind: "file", Path: path, AbsolutePath: absolutePath, HostRecorded: true},
+	}))
+	require.NoError(t, err)
+
+	var back []jsonLocation
+	require.NoError(t, json.Unmarshal(data, &back))
+	require.Len(t, back, 1)
+	assert.NotEqual(t, path, back[0].Path)
+	assert.Equal(t, []byte(path), back[0].PathBytes)
+	assert.Equal(t, []byte(absolutePath), back[0].AbsolutePathBytes)
 }
 
 func TestMatchLocations_ReadsStore(t *testing.T) {
@@ -261,7 +280,7 @@ var linkCases = []struct {
 }
 
 // Outcome A: commit_url is the exact link for a github.com occurrence and JSON
-// null for every case that has none; all 8 keys are always present.
+// null for every case that has none; all 10 keys are always present.
 func TestToJSONLocations_CommitURL(t *testing.T) {
 	for _, tc := range linkCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -270,7 +289,7 @@ func TestToJSONLocations_CommitURL(t *testing.T) {
 			var locs []map[string]any
 			require.NoError(t, json.Unmarshal(data, &locs))
 			require.Len(t, locs, 1)
-			require.Len(t, locs[0], 8, "all 8 keys always present")
+			require.Len(t, locs[0], 10, "all 10 keys always present")
 			got, present := locs[0]["commit_url"]
 			require.True(t, present, "commit_url key is always present")
 			if tc.want == "" {
