@@ -102,6 +102,16 @@ func TestPlanetScaleUsernameExtraction(t *testing.T) {
 			want:    "ab12cd34ef56",
 		},
 		{
+			name:    "service_token_id key",
+			snippet: types.Snippet{Before: []byte("PLANETSCALE_SERVICE_TOKEN_ID=a3c5fg7h2jkm")},
+			want:    "a3c5fg7h2jkm",
+		},
+		{
+			name:    "token_id key",
+			snippet: types.Snippet{Before: []byte("PSCALE_TOKEN_ID=ab12cd34ef56")},
+			want:    "ab12cd34ef56",
+		},
+		{
 			name:    "no match",
 			snippet: types.Snippet{Before: []byte("some random text without planetscale info")},
 			want:    "",
@@ -112,9 +122,24 @@ func TestPlanetScaleUsernameExtraction(t *testing.T) {
 			want:    "",
 		},
 		{
-			name:    "multiline config",
-			snippet: types.Snippet{Before: []byte("planetscale\n  user: hg3mrnz8v1t7")},
-			want:    "hg3mrnz8v1t7",
+			name:    "rejects DATABASE_NAME as false ID source",
+			snippet: types.Snippet{Before: []byte("PLANETSCALE_DATABASE_NAME=myproductiondb")},
+			want:    "",
+		},
+		{
+			name:    "picks real ID when DATABASE_NAME also present",
+			snippet: types.Snippet{Before: []byte("PLANETSCALE_DATABASE_NAME=myproductiondb\nPLANETSCALE_SERVICE_TOKEN_ID=a3c5fg7h2jkm")},
+			want:    "a3c5fg7h2jkm",
+		},
+		{
+			name:    "ambiguous: two distinct IDs returns empty",
+			snippet: types.Snippet{Before: []byte("pscale_id=a3c5fg7h2jkm"), After: []byte("pscale_id=zz99xx88ww77")},
+			want:    "",
+		},
+		{
+			name:    "repeated same ID is not ambiguous",
+			snippet: types.Snippet{Before: []byte("pscale_id=a3c5fg7h2jkm"), After: []byte("pscale_user=a3c5fg7h2jkm")},
+			want:    "a3c5fg7h2jkm",
 		},
 	}
 	for _, tt := range tests {
@@ -122,6 +147,46 @@ func TestPlanetScaleUsernameExtraction(t *testing.T) {
 			assert.Equal(t, tt.want, extractPlanetScaleUsername(tt.snippet))
 		})
 	}
+}
+
+func TestPlanetScale_AmbiguousID_NoRequest(t *testing.T) {
+	requestMade := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestMade = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	v := NewPlanetScaleValidatorWithClient(server.Client(), server.URL)
+	match := &types.Match{
+		RuleID:  "kingfisher.planetscale.1",
+		Groups:  [][]byte{[]byte("bad-token-value")},
+		Snippet: types.Snippet{Before: []byte("pscale_id=a3c5fg7h2jkm"), After: []byte("pscale_id=zz99xx88ww77")},
+	}
+	result, err := v.Validate(context.Background(), match)
+	require.NoError(t, err)
+	assert.Equal(t, types.StatusUndetermined, result.Status)
+	assert.False(t, requestMade, "no HTTP request should be made when IDs are ambiguous")
+}
+
+func TestPlanetScale_DatabaseNameOnly_NoRequest(t *testing.T) {
+	requestMade := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestMade = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	v := NewPlanetScaleValidatorWithClient(server.Client(), server.URL)
+	match := &types.Match{
+		RuleID:  "kingfisher.planetscale.1",
+		Groups:  [][]byte{[]byte("bad-token-value")},
+		Snippet: types.Snippet{Before: []byte("PLANETSCALE_DATABASE_NAME=myproductiondb")},
+	}
+	result, err := v.Validate(context.Background(), match)
+	require.NoError(t, err)
+	assert.Equal(t, types.StatusUndetermined, result.Status)
+	assert.False(t, requestMade, "no HTTP request should be made when only DATABASE_NAME is present")
 }
 
 func TestPlanetScale_Forbidden(t *testing.T) {

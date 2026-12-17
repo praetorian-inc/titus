@@ -12,9 +12,9 @@ import (
 
 const planetScaleTokenRuleID = "kingfisher.planetscale.1"
 
-var planetScaleUsernamePatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:pscale|planetscale)(?:.|\n|\r){0,16}?(?:USER|ID|NAME)(?:.|\n|\r){0,16}?([a-z0-9]{12})\b`),
-}
+var planetScaleIDPattern = regexp.MustCompile(
+	`(?i)(?:pscale|planetscale)[_-](?:service[_-]token[_-]id|token[_-]id|user(?:name)?|id)\s*[=:]\s*["']?([a-z0-9]{12})\b`,
+)
 
 type PlanetScaleValidator struct {
 	client      *http.Client
@@ -76,16 +76,24 @@ func (v *PlanetScaleValidator) Validate(ctx context.Context, match *types.Match)
 	}
 }
 
-// extractPlanetScaleUsername searches Before and After (skipping Matching to
-// avoid self-matching the token which also starts with "pscale").
+// extractPlanetScaleUsername collects all service-token-ID matches from Before
+// and After (skipping Matching to avoid self-matching the token). Returns the
+// ID only when every match agrees on the same value; returns "" when no match
+// is found or when distinct IDs compete (ambiguous).
 func extractPlanetScaleUsername(snippet types.Snippet) string {
-	parts := [][]byte{snippet.Before, snippet.After}
-	for _, pattern := range planetScaleUsernamePatterns {
-		for _, part := range parts {
-			if matches := pattern.FindSubmatch(part); len(matches) >= 2 {
-				return string(matches[1])
+	seen := map[string]struct{}{}
+	for _, part := range [][]byte{snippet.Before, snippet.After} {
+		for _, m := range planetScaleIDPattern.FindAllSubmatch(part, -1) {
+			if len(m) >= 2 {
+				seen[string(m[1])] = struct{}{}
 			}
 		}
+	}
+	if len(seen) != 1 {
+		return ""
+	}
+	for id := range seen {
+		return id
 	}
 	return ""
 }
