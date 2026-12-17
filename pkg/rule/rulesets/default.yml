@@ -419,6 +419,7 @@ rulesets:
   - kingfisher.nylas.api_uri.1          # Nylas API URI
   - kingfisher.nytimes.1                # New York Times API Key
   - kingfisher.ollama.1                 # Ollama API Key
+  - kingfisher.nodecode.1               # Nodecode API Key
   - kingfisher.openrouter.1             # OpenRouter API Key
   - kingfisher.openweather.1            # OpenWeather Map API Key
   - kingfisher.opsgenie.1               # OpsGenie API Key
