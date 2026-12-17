@@ -31,6 +31,10 @@ func TestGithubRepoPattern(t *testing.T) {
 		{"https://github.com/praetorian-inc/titus.git", "praetorian-inc", "titus", true},
 		{"git@github.com:praetorian-inc/titus.git", "praetorian-inc", "titus", true},
 		{"https://github.com/octocat/Hello-World", "octocat", "Hello-World", true},
+		// Repository names may contain dots.
+		{"https://github.com/vercel/next.js.git", "vercel", "next.js", true},
+		{"git@github.com:socketio/socket.io.git", "socketio", "socket.io", true},
+		{"https://github.com/mrdoob/three.js", "mrdoob", "three.js", true},
 		{"https://gitlab.com/owner/repo", "", "", false},
 		{"not-a-url", "", "", false},
 	}
