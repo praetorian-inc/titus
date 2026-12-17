@@ -557,43 +557,36 @@ func drainTimedOutMatches(ctx context.Context, m matcher.Matcher, s store.Store,
 func loadRules(path, include, exclude, rulesetID string, includeNoisy bool) ([]*types.Rule, error) {
 	loader := rule.NewLoader()
 
-	var rules []*types.Rule
-	var err error
+	rules, err := loader.LoadBuiltinRules()
+	if err != nil {
+		return nil, err
+	}
 
-	if path != "" {
-		// Custom rules merged with builtins
-		builtins, err := loader.LoadBuiltinRules()
+	// Apply ruleset filtering to the builtins (skip if "all")
+	if rulesetID != "all" {
+		rulesets, err := loader.LoadBuiltinRulesets()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("loading rulesets: %w", err)
 		}
+		rs := rule.FindRuleset(rulesets, rulesetID)
+		if rs == nil {
+			available := make([]string, len(rulesets))
+			for i, r := range rulesets {
+				available[i] = r.ID
+			}
+			return nil, fmt.Errorf("unknown ruleset %q (available: %s, all)", rulesetID, strings.Join(available, ", "))
+		}
+		rules = rule.ApplyRuleset(rules, rs)
+	}
+
+	// Custom rules are appended after ruleset filtering: built-in rulesets
+	// cannot list them, so filtering them would drop every custom rule.
+	if path != "" {
 		custom, err := loadCustomRulesPath(loader, path)
 		if err != nil {
 			return nil, err
 		}
-		rules = append(builtins, custom...)
-	} else {
-		// Builtin rules
-		rules, err = loader.LoadBuiltinRules()
-		if err != nil {
-			return nil, err
-		}
-
-		// Apply ruleset filtering (skip if "all")
-		if rulesetID != "all" {
-			rulesets, err := loader.LoadBuiltinRulesets()
-			if err != nil {
-				return nil, fmt.Errorf("loading rulesets: %w", err)
-			}
-			rs := rule.FindRuleset(rulesets, rulesetID)
-			if rs == nil {
-				available := make([]string, len(rulesets))
-				for i, r := range rulesets {
-					available[i] = r.ID
-				}
-				return nil, fmt.Errorf("unknown ruleset %q (available: %s, all)", rulesetID, strings.Join(available, ", "))
-			}
-			rules = rule.ApplyRuleset(rules, rs)
-		}
+		rules = append(rules, custom...)
 	}
 
 	// Drop noisy rules unless the user opted in.
