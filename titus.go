@@ -226,7 +226,8 @@ func WithAccessibility(mode string) Option {
 }
 
 // WithAccessibilityTarget sets the filesystem path used for git remote detection
-// when WithAccessibility(AccessibilityAuto) is configured.
+// when WithAccessibility(AccessibilityAuto) is configured. Without a target,
+// auto-detection resolves to private.
 func WithAccessibilityTarget(target string) Option {
 	return func(c *scannerConfig) { c.accessibilityTarget = target }
 }

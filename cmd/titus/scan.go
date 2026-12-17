@@ -980,12 +980,13 @@ func runRepoScan(cmd *cobra.Command, rt repoTarget) error {
 		return fmt.Errorf("initializing scoring engine: %w", err)
 	}
 
-	// Resolve accessibility for score penalty (same logic as runScan).
+	// Resolve accessibility for score penalty. There is no local checkout
+	// to read a remote from, so auto checks the URL being cloned.
 	ghToken := os.Getenv("GITHUB_TOKEN")
 	if rt.Platform == "gitlab" {
 		ghToken = os.Getenv("GITLAB_TOKEN")
 	}
-	repoAccessibility := ResolveAccessibility(scanAccessibility, rt.FullPath, ghToken)
+	repoAccessibility := ResolveRemoteAccessibility(scanAccessibility, cloneURL, ghToken)
 
 	ctx := context.Background()
 	var matchCount atomic.Int64
