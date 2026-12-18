@@ -3,6 +3,7 @@ package validator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go"
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
@@ -98,11 +100,18 @@ func (v *AWSValidator) Validate(ctx context.Context, match *types.Match) (*types
 	// Call GetCallerIdentity
 	identity, err := client.GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
 	if err != nil {
-		// Invalid credentials
+		// Invalid credentials. The message is what AWS answered, without the
+		// request ID the SDK error carries: it differs on every call, so the
+		// same rejected key would never give the same result twice.
+		reason := err.Error()
+		var rejected smithy.APIError
+		if errors.As(err, &rejected) {
+			reason = rejected.ErrorCode() + ": " + rejected.ErrorMessage()
+		}
 		return types.NewValidationResult(
 			types.StatusInvalid,
 			1.0,
-			fmt.Sprintf("credentials rejected: %v", err),
+			"credentials rejected: "+reason,
 		), nil
 	}
 

@@ -4,10 +4,14 @@ package validator
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/praetorian-inc/titus/pkg/types"
 	"github.com/stretchr/testify/assert"
 )
@@ -153,6 +157,42 @@ func TestAWSValidator_Validate_Invalid(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, types.StatusInvalid, result.Status)
 	assert.Equal(t, 1.0, result.Confidence)
+}
+
+// The error is built as the SDK builds it for a rejected key.
+func TestAWSValidator_Validate_RejectedKeyGivesTheSameMessageOnEveryCall(t *testing.T) {
+	rejection := func(requestID string) error {
+		return &smithy.OperationError{
+			ServiceID:     "STS",
+			OperationName: "GetCallerIdentity",
+			Err: &awshttp.ResponseError{
+				RequestID: requestID,
+				ResponseError: &smithyhttp.ResponseError{
+					Response: &smithyhttp.Response{Response: &http.Response{StatusCode: http.StatusForbidden}},
+					Err: &smithy.GenericAPIError{
+						Code:    "InvalidClientTokenId",
+						Message: "The security token included in the request is invalid.",
+					},
+				},
+			},
+		}
+	}
+	match := &types.Match{
+		RuleID: "np.aws.6",
+		NamedGroups: map[string][]byte{
+			"key_id":     []byte("AKIAINVALIDKEYEXAMP"),
+			"secret_key": []byte("InvalidSecretKeyThatDoesNotExistInAWS1234"),
+		},
+	}
+
+	first, err := NewAWSValidatorWithClient(&mockSTSClient{err: rejection("cd18d093-1129-4438-9eda-c80373178c8f")}).Validate(context.Background(), match)
+	assert.NoError(t, err)
+	second, err := NewAWSValidatorWithClient(&mockSTSClient{err: rejection("ec397556-a7b4-48b2-9573-7e3cf23e1cf2")}).Validate(context.Background(), match)
+	assert.NoError(t, err)
+
+	assert.Equal(t, types.StatusInvalid, first.Status)
+	assert.Equal(t, "credentials rejected: InvalidClientTokenId: The security token included in the request is invalid.", first.Message)
+	assert.Equal(t, first.Message, second.Message)
 }
 
 func TestAWSValidator_Validate_Partial(t *testing.T) {
