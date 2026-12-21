@@ -278,6 +278,19 @@ type streamBlobJob struct {
 	prov    types.Provenance
 }
 
+// newScanBlobResult builds the streamed result for one blob. SourceBytes
+// carries the raw path so non-UTF-8 names survive JSON encoding, which
+// replaces invalid UTF-8 in Source with U+FFFD.
+func newScanBlobResult(prov types.Provenance, matches []*types.Match) ScanBlobResult {
+	source := prov.Path()
+	return ScanBlobResult{
+		Source:      source,
+		SourceBytes: []byte(source),
+		Kind:        prov.Kind(),
+		Matches:     matches,
+	}
+}
+
 func (s *Server) streamEnumeration(ctx context.Context, enumerator enum.Enumerator, prefix string) {
 	var totalMatches atomic.Int64
 	var totalBlobs atomic.Int64
@@ -315,12 +328,7 @@ func (s *Server) streamEnumeration(ctx context.Context, enumerator enum.Enumerat
 				populateSourcePositions(job.content, matches)
 				totalMatches.Add(int64(len(matches)))
 
-				result := ScanBlobResult{
-					Source:  job.prov.Path(),
-					Kind:    job.prov.Kind(),
-					Matches: matches,
-				}
-				data, _ := json.Marshal(result)
+				data, _ := json.Marshal(newScanBlobResult(job.prov, matches))
 
 				s.encoderMu.Lock()
 				encErr := s.encoder.Encode(Response{
