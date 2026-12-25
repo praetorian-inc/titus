@@ -171,14 +171,9 @@ func (m *PortableRegexpMatcher) matchSequential(content []byte, blobID types.Blo
 			continue
 		}
 
-		// Loop through all matches
+		cursor := matchCursor{content: content}
 		for match != nil {
-			// Extract capture groups
-			groups := extractCaptureGroups(match)
-			namedGroups := extractNamedGroups(match, m.groupNameCache[rule.Pattern])
-
-			// Build match result (convert rune-based Index/Length to byte offsets)
-			result := buildMatchResult(blobID, rule, match.Index, match.Length, []byte(match.String()), groups, namedGroups, content, m.contextLines)
+			result := cursor.buildMatch(blobID, rule, match, m.groupNameCache[rule.Pattern], m.contextLines)
 
 			// Deduplicate
 			if !m.dedup.IsDuplicate(result) {
@@ -267,12 +262,9 @@ func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobI
 					continue
 				}
 
-				// Loop through all matches
+				cursor := matchCursor{content: content}
 				for match != nil {
-					// Extract capture groups and build result (convert rune-based Index/Length to byte offsets)
-					groups := extractCaptureGroups(match)
-					namedGroups := extractNamedGroups(match, m.groupNameCache[rule.Pattern])
-					matchResult := buildMatchResult(blobID, rule, match.Index, match.Length, []byte(match.String()), groups, namedGroups, content, m.contextLines)
+					matchResult := cursor.buildMatch(blobID, rule, match, m.groupNameCache[rule.Pattern], m.contextLines)
 					workerMatches = append(workerMatches, matchResult)
 
 					// Find next match
@@ -460,15 +452,14 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 			}
 
 			var found []*types.Match
+			cursor := matchCursor{content: j.content}
 			lastEnd := -1
 			for match != nil {
 				if match.Index <= lastEnd {
 					break
 				}
 				lastEnd = match.Index + match.Length
-				groups := extractCaptureGroups(match)
-				namedGroups := extractNamedGroups(match, m.groupNameCache[j.rule.Pattern])
-				result := buildMatchResult(j.blobID, j.rule, match.Index, match.Length, []byte(match.String()), groups, namedGroups, j.content, m.contextLines)
+				result := cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines)
 				// Compute line/col here since we have access to the original content.
 				startLine, startCol := types.ComputeLineColumn(j.content, int(result.Location.Offset.Start))
 				endLine, endCol := types.ComputeLineColumn(j.content, int(result.Location.Offset.End))
