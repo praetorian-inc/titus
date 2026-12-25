@@ -657,6 +657,7 @@ func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts
 			ruleStats[rule.ID] = stat
 			continue
 		}
+		cursor := matchCursor{content: content}
 		lastEnd := -1
 		for match != nil {
 			start := match.Index
@@ -683,7 +684,7 @@ func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts
 
 			lastEnd = end
 
-			newMatch := m.buildMatchFromRegexp2(content, blobID, rule, match)
+			newMatch := cursor.buildMatch(blobID, rule, match, m.groupNameCache[rule.Pattern], m.contextLines)
 
 			// Deduplicate
 			if !dedup.IsDuplicate(newMatch) {
@@ -808,83 +809,6 @@ func (m *VectorscanMatcher) matchChunked(content []byte, chunks []Chunk, blobID 
 	}, nil
 }
 
-// buildMatchFromRegexp2 constructs a types.Match from a regexp2 match result.
-// It extracts positional and named capture groups, context lines, and computes
-// the structural and finding IDs. This is the shared match-building logic used
-// by both matchChunk and matchFallbackRules.
-func (m *VectorscanMatcher) buildMatchFromRegexp2(
-	content []byte,
-	blobID types.BlobID,
-	rule *types.Rule,
-	re2match *regexp2.Match,
-) *types.Match {
-	// regexp2's Match.Index and Match.Length are rune-based, not byte-based.
-	// Convert to byte offsets for correct slicing.
-	matchedText := []byte(re2match.String())
-	start, end := runeSpanToByteSpan(content, re2match.Index, re2match.Length)
-
-	// Extract positional and named capture groups
-	groups, namedGroups := m.extractGroupsFromMatch(re2match, rule)
-
-	// Extract context
-	var before, after []byte
-	if m.contextLines > 0 {
-		before, after = ExtractContext(content, start, end, m.contextLines)
-	}
-
-	result := &types.Match{
-		BlobID:   blobID,
-		RuleID:   rule.ID,
-		RuleName: rule.Name,
-		Location: types.Location{
-			Offset: types.OffsetSpan{
-				Start: int64(start),
-				End:   int64(end),
-			},
-		},
-		Groups:      groups,
-		NamedGroups: namedGroups,
-		Snippet: types.Snippet{
-			Before:   before,
-			Matching: matchedText,
-			After:    after,
-		},
-	}
-	result.StructuralID = result.ComputeStructuralID(rule.StructuralID)
-	result.FindingID = types.ComputeFindingID(rule.StructuralID, groups)
-
-	return result
-}
-
-// extractGroupsFromMatch extracts positional and named capture groups from a regexp2 match.
-func (m *VectorscanMatcher) extractGroupsFromMatch(match *regexp2.Match, rule *types.Rule) ([][]byte, map[string][]byte) {
-	// Extract positional capture groups
-	var groups [][]byte
-	matchGroups := match.Groups()
-	for i := 1; i < len(matchGroups); i++ {
-		group := matchGroups[i]
-		if len(group.Captures) > 0 {
-			capture := group.Captures[0]
-			groups = append(groups, []byte(capture.String()))
-		}
-	}
-
-	// Extract named capture groups
-	namedGroups := make(map[string][]byte)
-	groupNames := m.groupNameCache[rule.Pattern]
-	for _, name := range groupNames {
-		if name == "" || (len(name) > 0 && name[0] >= '0' && name[0] <= '9') {
-			continue
-		}
-		group := match.GroupByName(name)
-		if group != nil && len(group.Captures) > 0 {
-			namedGroups[name] = []byte(group.Captures[0].String())
-		}
-	}
-
-	return groups, namedGroups
-}
-
 // matchFallbackRules uses regexp2 to match patterns that are incompatible with Hyperscan.
 // It applies prefiltering to only check patterns whose keywords are found in content.
 func (m *VectorscanMatcher) matchFallbackRules(content []byte, blobID types.BlobID) []*types.Match {
@@ -923,6 +847,7 @@ func (m *VectorscanMatcher) matchFallbackRules(content []byte, blobID types.Blob
 			}
 			continue
 		}
+		cursor := matchCursor{content: content}
 		lastEnd := -1 // Track last match end to prevent infinite loops on zero-length matches
 		for match != nil {
 			start := match.Index
@@ -949,7 +874,7 @@ func (m *VectorscanMatcher) matchFallbackRules(content []byte, blobID types.Blob
 
 			lastEnd = end
 
-			newMatch := m.buildMatchFromRegexp2(content, blobID, rule, match)
+			newMatch := cursor.buildMatch(blobID, rule, match, m.groupNameCache[rule.Pattern], m.contextLines)
 			matches = append(matches, newMatch)
 
 			match, err = re.FindNextMatch(match)
@@ -1086,13 +1011,14 @@ func (m *VectorscanMatcher) DrainTimedOut() ([]*types.Match, error) {
 			}
 
 			var found []*types.Match
+			cursor := matchCursor{content: j.content}
 			lastEnd := -1
 			for match != nil {
 				if match.Index <= lastEnd {
 					break
 				}
 				lastEnd = match.Index + match.Length
-				newMatch := m.buildMatchFromRegexp2(j.content, j.blobID, j.rule, match)
+				newMatch := cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines)
 				startLine, startCol := types.ComputeLineColumn(j.content, int(newMatch.Location.Offset.Start))
 				endLine, endCol := types.ComputeLineColumn(j.content, int(newMatch.Location.Offset.End))
 				newMatch.Location.Source.Start.Line = startLine
