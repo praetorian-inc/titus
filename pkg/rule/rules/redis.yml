@@ -8,7 +8,7 @@ rules:
     pattern: |
       (?xi)
       (?: redis | rediss | redis\+sentinel ) ://                      (?# URI scheme )
-        (?: (?P<username>[a-zA-Z0-9%;._~!$&'()*+,;=-]{1,})            (?# username - optional )
+        (?: (?P<username>[a-zA-Z0-9%;._~!$&'()*+,;=-]*)               (?# username - optional, may be empty as in redis://:password@host )
           :
         )?
         (?P<password>[a-zA-Z0-9%;._~!$&'()*+,;=/+-]{8,})              (?# password - min 8 chars )
