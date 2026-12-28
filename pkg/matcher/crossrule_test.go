@@ -252,6 +252,25 @@ func makeMatchWithOffset(ruleID string, start int64, groups ...string) *types.Ma
 	return m
 }
 
+func TestCrossRule_DisjointOccurrencesSurviveSharedCaptures(t *testing.T) {
+	d := NewCrossRuleDeduplicator(nil, nil)
+	first := matchAt("pair", 0, 12, "label", "one")
+	next := matchAt("pair", 12, 24, "label", "two")
+	repeated := matchAt("pair", 30, 42, "label", "one")
+	input := []*types.Match{repeated, next, first}
+	require.Equal(t, []*types.Match{first, next, repeated}, d.Deduplicate(input))
+	require.Same(t, repeated, input[0])
+}
+
+func TestCrossRule_NestedSpanDoesNotSplitCluster(t *testing.T) {
+	d := NewCrossRuleDeduplicator(nil, nil)
+	outer := matchAt("pair", 0, 20, "value", "other")
+	inner := matchAt("part", 2, 7, "value")
+	tail := matchAt("part", 16, 23, "value")
+	after := matchAt("part", 23, 30, "value")
+	require.Equal(t, []*types.Match{outer, after}, d.Deduplicate([]*types.Match{tail, inner, outer, after}))
+}
+
 func TestCrossRuleDeduplicator_DeterministicAcrossRuns(t *testing.T) {
 	// Build a scenario where two rules have identical matchScore:
 	// same hasValidator=false, same groupCount=1, same groupsLen (same value length),
