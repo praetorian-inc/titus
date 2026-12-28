@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/praetorian-inc/titus/pkg/scoring"
@@ -557,6 +558,28 @@ scorers:
 	score := scoreWithYAML(t, yaml, "np.slack.4", 75, map[string][]byte{"token": []byte("xoxp-12345-67890-abcdef")})
 
 	assert.Equal(t, 80, score.Final, "user token prefix should add +5")
+}
+
+// loadScorerYAML reads a shipped scorer YAML and replaces host strings so
+// tests can point API calls at a local httptest.Server.
+func loadScorerYAML(t *testing.T, filename string, replacements map[string]string) string {
+	t.Helper()
+	data, err := os.ReadFile("scorers/" + filename)
+	require.NoError(t, err, "scorer %s must exist", filename)
+	yaml := string(data)
+	for old, new := range replacements {
+		yaml = strings.ReplaceAll(yaml, old, new)
+	}
+	return yaml
+}
+
+// appliedNames extracts modifier names from a Score for assertion helpers.
+func appliedNames(score *types.Score) []string {
+	names := make([]string, len(score.Applied))
+	for i, m := range score.Applied {
+		names[i] = m.Name
+	}
+	return names
 }
 
 func TestSlackScorer_UserTokenPrefix_DoesNotFireForBotToken(t *testing.T) {
