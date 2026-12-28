@@ -116,6 +116,9 @@ scanner, err := titus.NewScanner(titus.WithRules(rules))
 To exclude documented placeholders without suppressing lookalikes, list them
 under `pattern_requirements.ignore_if_equals` in the rule YAML. Unlike
 `ignore_if_contains`, this matches the entire secret capture, case-sensitively.
+For structured placeholders, `ignore_if_matches` accepts a Go regular expression
+matched against the entire capture. For example, `(?i)example[0-9]*` excludes
+`Example123` but leaves `myExample123` detectable. The loader compiles it once.
 
 ### Filter Builtin Rules
 

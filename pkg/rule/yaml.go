@@ -9,6 +9,7 @@ type yamlPatternRequirements struct {
 	SpecialChars     string   `yaml:"special_chars,omitempty"`
 	IgnoreIfContains []string `yaml:"ignore_if_contains,omitempty"`
 	IgnoreIfEquals   []string `yaml:"ignore_if_equals,omitempty"`
+	IgnoreIfMatches  string   `yaml:"ignore_if_matches,omitempty"`
 	Luhn             bool     `yaml:"luhn,omitempty"`
 }
 
