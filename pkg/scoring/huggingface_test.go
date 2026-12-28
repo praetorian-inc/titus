@@ -68,8 +68,8 @@ func TestBuiltinHuggingFaceScorer_RoleModifiersCheckCorrectPaths(t *testing.T) {
 		path  string
 		value string
 	}{
-		"write-access":      {".auth.accessToken.role", "write"},
-		"read-only-access":  {".auth.accessToken.role", "read"},
+		"write-access":       {".auth.accessToken.role", "write"},
+		"read-only-access":   {".auth.accessToken.role", "read"},
 		"fine-grained-token": {".auth.accessToken.role", "fineGrained"},
 	}
 

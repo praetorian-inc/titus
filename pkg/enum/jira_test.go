@@ -238,9 +238,9 @@ func TestJiraSanitizeProjectKey(t *testing.T) {
 		{"OPS", false},
 		{"MY_PROJECT", false},
 		{"A1", false},
-		{"1NVALID", true},   // starts with digit
-		{"NO SPACE", true},  // contains space
-		{"INJ;ECT", true},   // contains semicolon
+		{"1NVALID", true},     // starts with digit
+		{"NO SPACE", true},    // contains space
+		{"INJ;ECT", true},     // contains semicolon
 		{"DROP\"TABLE", true}, // contains quote
 		{"", true},
 	}

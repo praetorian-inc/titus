@@ -208,15 +208,15 @@ func (c *mongoReadOnlySingleDBCondition) Evaluate(ctx context.Context, m *types.
 
 // mongoWriteRoles is the set of roles indicating write or elevated privileges.
 var mongoWriteRoles = map[string]bool{
-	"readWrite":              true,
-	"readWriteAnyDatabase":   true,
-	"dbAdmin":                true,
-	"dbAdminAnyDatabase":     true,
-	"dbOwner":                true,
-	"userAdmin":              true,
-	"userAdminAnyDatabase":   true,
-	"root":                   true,
-	"__system":               true,
+	"readWrite":            true,
+	"readWriteAnyDatabase": true,
+	"dbAdmin":              true,
+	"dbAdminAnyDatabase":   true,
+	"dbOwner":              true,
+	"userAdmin":            true,
+	"userAdminAnyDatabase": true,
+	"root":                 true,
+	"__system":             true,
 }
 
 // mongoReadAnyNoWriteCondition fires when the user has readAnyDatabase but no
@@ -298,10 +298,10 @@ func MongoDBGoScorer() *Scorer {
 				},
 			},
 			{
-				Name:     "admin-db-access",
-				Priority: 80,
-				Kind:     ModifierKindDelta,
-				Value:    15,
+				Name:      "admin-db-access",
+				Priority:  80,
+				Kind:      ModifierKindDelta,
+				Value:     15,
 				Condition: &mongoAdminDBCondition{},
 			},
 			{
@@ -314,17 +314,17 @@ func MongoDBGoScorer() *Scorer {
 				},
 			},
 			{
-				Name:     "read-only-single-db",
-				Priority: 70,
-				Kind:     ModifierKindDelta,
-				Value:    -25,
+				Name:      "read-only-single-db",
+				Priority:  70,
+				Kind:      ModifierKindDelta,
+				Value:     -25,
 				Condition: &mongoReadOnlySingleDBCondition{},
 			},
 			{
-				Name:     "read-any-no-write",
-				Priority: 65,
-				Kind:     ModifierKindDelta,
-				Value:    -15,
+				Name:      "read-any-no-write",
+				Priority:  65,
+				Kind:      ModifierKindDelta,
+				Value:     -15,
 				Condition: &mongoReadAnyNoWriteCondition{},
 			},
 		},

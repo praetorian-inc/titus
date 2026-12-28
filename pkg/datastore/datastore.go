@@ -10,10 +10,10 @@ import (
 
 // Datastore manages a directory-based datastore (NoseyParker-style).
 type Datastore struct {
-	Path       string       // Directory path (e.g., "titus.ds")
-	Store      store.Store  // SQLite store for metadata
-	BlobStore  *BlobStore   // Optional blob storage (nil if StoreBlobs not set)
-	CloneCache *CloneCache  // Git clone cache manager
+	Path       string      // Directory path (e.g., "titus.ds")
+	Store      store.Store // SQLite store for metadata
+	BlobStore  *BlobStore  // Optional blob storage (nil if StoreBlobs not set)
+	CloneCache *CloneCache // Git clone cache manager
 }
 
 // Options configures datastore behavior.

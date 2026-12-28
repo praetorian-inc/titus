@@ -177,7 +177,7 @@ func TestMicrosoftCmd_PersistentAuthFlags(t *testing.T) {
 		{"token", ""},
 		{"refresh-token", ""},
 		{"client-id", "1950a258-227b-4e31-a9cf-717495945fc2"}, // auth.AzurePowerShellClientID
-		{"tenant-id", "organizations"},                         // auth.DefaultTenantID
+		{"tenant-id", "organizations"},                        // auth.DefaultTenantID
 	}
 
 	for _, tf := range authFlags {

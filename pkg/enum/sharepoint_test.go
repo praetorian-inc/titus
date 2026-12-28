@@ -16,7 +16,6 @@ func TestSharePointEnumerator_ConstructionWithToken(t *testing.T) {
 	assert.NotNil(t, e)
 }
 
-
 // TestSharePointEnumerator_Interface verifies SharePointEnumerator implements Enumerator.
 func TestSharePointEnumerator_Interface(t *testing.T) {
 	e, err := NewSharePointEnumerator(SharePointConfig{
@@ -33,7 +32,6 @@ func TestSharePointEnumerator_RequiresAuth(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "token")
 }
-
 
 // TestSharePointStripHTML tests the spStripHTML helper.
 func TestSharePointStripHTML(t *testing.T) {

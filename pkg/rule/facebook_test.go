@@ -117,8 +117,8 @@ func TestFacebookAppCredentials_ExamplesIncluded(t *testing.T) {
 	expectedExamplePatterns := []string{
 		"app_id",
 		"app_secret",
-		"1241440636013546",  // Example app_id
-		"c0acf898d0cf77b57dfae30210d6acf9",  // Example app_secret
+		"1241440636013546",                 // Example app_id
+		"c0acf898d0cf77b57dfae30210d6acf9", // Example app_secret
 	}
 
 	for _, pattern := range expectedExamplePatterns {

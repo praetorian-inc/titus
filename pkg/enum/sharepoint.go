@@ -608,4 +608,3 @@ func (e *SharePointEnumerator) scanLists(ctx context.Context, siteID, siteName, 
 
 	return nil
 }
-

@@ -26,8 +26,8 @@ type firesWhenLeaf interface {
 // instances.
 type httpCondition struct {
 	method       string
-	url          string         // may contain {{group}} placeholders
-	fallbackURLs []string      // tried in order on 401 from the primary URL
+	url          string   // may contain {{group}} placeholders
+	fallbackURLs []string // tried in order on 401 from the primary URL
 	headers      []scorerHeader
 	body         string
 	auth         scorerAuth

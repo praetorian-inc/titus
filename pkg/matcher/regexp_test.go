@@ -103,9 +103,9 @@ func TestMatchParallel_vs_Sequential_Equivalence(t *testing.T) {
 		name        string
 		contentSize int // in iterations
 	}{
-		{"small", 10},     // <10KB - sequential path
-		{"medium", 100},   // ~10KB - boundary
-		{"large", 1000},   // >10KB - parallel path
+		{"small", 10},   // <10KB - sequential path
+		{"medium", 100}, // ~10KB - boundary
+		{"large", 1000}, // >10KB - parallel path
 	}
 
 	for _, tc := range testCases {

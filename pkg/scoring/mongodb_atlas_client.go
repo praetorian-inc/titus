@@ -186,7 +186,7 @@ func buildDigestAuthHeader(username, password, method, uri, wwwAuthenticate stri
 	var response, nc, cnonce string
 	if qop == "auth" {
 		nc = "00000001"
-		cnonce = hex.EncodeToString([]byte("titusscorer")) // deterministic; fine for one-shot use
+		cnonce = hex.EncodeToString([]byte("titusscorer"))                                     // deterministic; fine for one-shot use
 		response = md5hex(ha1 + ":" + nonce + ":" + nc + ":" + cnonce + ":" + qop + ":" + ha2) // #nosec G401
 	} else {
 		response = md5hex(ha1 + ":" + nonce + ":" + ha2) // #nosec G401

@@ -177,7 +177,7 @@ type jiraIssueShort struct {
 			Name string `json:"name"`
 		} `json:"project"`
 		Description json.RawMessage `json:"description"` // ADF in v3, plain text in v2, may be null
-		Created     string          `json:"created"`      // ISO timestamp, used for cursor-based pagination
+		Created     string          `json:"created"`     // ISO timestamp, used for cursor-based pagination
 	} `json:"fields"`
 	RenderedFields struct {
 		Description string `json:"description"` // HTML rendered

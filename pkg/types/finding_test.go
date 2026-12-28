@@ -81,10 +81,10 @@ func TestFinding(t *testing.T) {
 	}
 
 	finding := Finding{
-		ID:       "finding_id_123",
-		RuleID:   "np.aws.1",
-		Groups:   [][]byte{[]byte("AKIAIOSFODNN7EXAMPLE")},
-		Matches:  []*Match{match1, match2},
+		ID:      "finding_id_123",
+		RuleID:  "np.aws.1",
+		Groups:  [][]byte{[]byte("AKIAIOSFODNN7EXAMPLE")},
+		Matches: []*Match{match1, match2},
 	}
 
 	assert.Equal(t, "finding_id_123", finding.ID)

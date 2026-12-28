@@ -38,7 +38,6 @@ type extractState struct {
 	limits ExtractionLimits
 }
 
-
 // getExtension returns the file extension, handling .tar.gz specially.
 // filepath.Ext("file.tar.gz") returns ".gz", but we need ".tar.gz".
 func getExtension(path string) string {
@@ -48,6 +47,7 @@ func getExtension(path string) string {
 	}
 	return strings.ToLower(filepath.Ext(path))
 }
+
 // ExtractText extracts text from supported binary files (xlsx, docx, pptx, pdf, zip, tar, ipynb).
 func ExtractText(path string, content []byte, limits ExtractionLimits) ([]ExtractedContent, error) {
 	state := &extractState{
@@ -636,6 +636,7 @@ func isBinaryContent(content []byte) bool {
 	}
 	return bytes.IndexByte(content[:checkSize], 0) != -1
 }
+
 // extractOpenDocument extracts text from OpenDocument files (.odt, .ods, .odp).
 func extractOpenDocument(content []byte) ([]ExtractedContent, error) {
 	reader := bytes.NewReader(content)

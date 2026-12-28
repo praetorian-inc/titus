@@ -77,13 +77,17 @@ func TestDiscordBuildChannelBlob(t *testing.T) {
 			ID:        "m1",
 			Content:   "hello world",
 			Timestamp: "2024-01-01T00:00:00Z",
-			Author:    struct{ Username string `json:"username"` }{Username: "alice"},
+			Author: struct {
+				Username string `json:"username"`
+			}{Username: "alice"},
 		},
 		{
 			ID:        "m2",
 			Content:   "secret: abc123",
 			Timestamp: "2024-01-01T00:01:00Z",
-			Author:    struct{ Username string `json:"username"` }{Username: "bob"},
+			Author: struct {
+				Username string `json:"username"`
+			}{Username: "bob"},
 		},
 	}
 	blob := discordBuildChannelBlob("My Server", "general", messages)
@@ -99,8 +103,12 @@ func TestDiscordBuildChannelBlob(t *testing.T) {
 
 func TestDiscordBuildChannelBlob_SkipsEmpty(t *testing.T) {
 	messages := []discordMessage{
-		{ID: "m1", Content: "", Author: struct{ Username string `json:"username"` }{Username: "alice"}},
-		{ID: "m2", Content: "has content", Author: struct{ Username string `json:"username"` }{Username: "bob"}},
+		{ID: "m1", Content: "", Author: struct {
+			Username string `json:"username"`
+		}{Username: "alice"}},
+		{ID: "m2", Content: "has content", Author: struct {
+			Username string `json:"username"`
+		}{Username: "bob"}},
 	}
 	blob := discordBuildChannelBlob("S", "ch", messages)
 	s := string(blob)
@@ -115,8 +123,10 @@ func TestDiscordBuildPinsBlob(t *testing.T) {
 			ID:        "p1",
 			Content:   "pinned secret",
 			Timestamp: "2024-01-01T00:00:00Z",
-			Author:    struct{ Username string `json:"username"` }{Username: "admin"},
-			Pinned:    true,
+			Author: struct {
+				Username string `json:"username"`
+			}{Username: "admin"},
+			Pinned: true,
 		},
 	}
 	blob := discordBuildPinsBlob("Server", "general", pins)
@@ -174,7 +184,9 @@ func TestDiscordFetchChannels(t *testing.T) {
 
 func TestDiscordFetchMessages(t *testing.T) {
 	messages := []discordMessage{
-		{ID: "m1", Content: "hello", Author: struct{ Username string `json:"username"` }{Username: "user1"}},
+		{ID: "m1", Content: "hello", Author: struct {
+			Username string `json:"username"`
+		}{Username: "user1"}},
 	}
 	e := testDiscordEnumerator(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/channels/ch1/messages") {
@@ -214,7 +226,9 @@ func TestDiscordFetchMessages_Pagination(t *testing.T) {
 
 func TestDiscordFetchPins(t *testing.T) {
 	pins := []discordMessage{
-		{ID: "p1", Content: "pinned", Pinned: true, Author: struct{ Username string `json:"username"` }{Username: "admin"}},
+		{ID: "p1", Content: "pinned", Pinned: true, Author: struct {
+			Username string `json:"username"`
+		}{Username: "admin"}},
 	}
 	e := testDiscordEnumerator(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/channels/ch1/pins") {
@@ -238,11 +252,15 @@ func TestDiscordEnumerate_EndToEnd(t *testing.T) {
 	}
 	messages := []discordMessage{
 		{ID: "m1", Content: "secret data here", Timestamp: "2024-01-01T00:00:00Z",
-			Author: struct{ Username string `json:"username"` }{Username: "alice"}},
+			Author: struct {
+				Username string `json:"username"`
+			}{Username: "alice"}},
 	}
 	pins := []discordMessage{
 		{ID: "p1", Content: "pinned cred", Timestamp: "2024-01-01T00:00:00Z", Pinned: true,
-			Author: struct{ Username string `json:"username"` }{Username: "admin"}},
+			Author: struct {
+				Username string `json:"username"`
+			}{Username: "admin"}},
 	}
 
 	e := testDiscordEnumerator(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -287,7 +305,9 @@ func TestDiscordEnumerate_GuildFilter(t *testing.T) {
 		{ID: "ch1", Name: "text", Type: 0},
 	}
 	messages := []discordMessage{
-		{ID: "m1", Content: "data", Author: struct{ Username string `json:"username"` }{Username: "u"}},
+		{ID: "m1", Content: "data", Author: struct {
+			Username string `json:"username"`
+		}{Username: "u"}},
 	}
 
 	e := testDiscordEnumerator(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -322,7 +342,9 @@ func TestDiscordEnumerate_ChannelFilter(t *testing.T) {
 		{ID: "ch2", Name: "exclude", Type: 0},
 	}
 	messages := []discordMessage{
-		{ID: "m1", Content: "data", Author: struct{ Username string `json:"username"` }{Username: "u"}},
+		{ID: "m1", Content: "data", Author: struct {
+			Username string `json:"username"`
+		}{Username: "u"}},
 	}
 
 	e := testDiscordEnumerator(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

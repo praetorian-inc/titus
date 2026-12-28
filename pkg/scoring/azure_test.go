@@ -160,7 +160,7 @@ func TestExtractAzureCredentials_TerraformFormat(t *testing.T) {
 	m := &types.Match{
 		NamedGroups: map[string][]byte{"client_secret": []byte("test-secret")},
 		Snippet: types.Snippet{
-			Before: []byte("  tenant_id     = \"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\"\n  client_id     = \"11111111-2222-3333-4444-555555555555\"\n"),
+			Before:   []byte("  tenant_id     = \"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\"\n  client_id     = \"11111111-2222-3333-4444-555555555555\"\n"),
 			Matching: []byte("  client_secret = \"test-secret\""),
 		},
 	}
@@ -174,7 +174,7 @@ func TestExtractAzureCredentials_CamelCase(t *testing.T) {
 	m := &types.Match{
 		NamedGroups: map[string][]byte{"client_secret": []byte("test-secret")},
 		Snippet: types.Snippet{
-			Before: []byte("\"tenantId\": \"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\n\"clientId\": \"11111111-2222-3333-4444-555555555555\",\n"),
+			Before:   []byte("\"tenantId\": \"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\",\n\"clientId\": \"11111111-2222-3333-4444-555555555555\",\n"),
 			Matching: []byte("\"clientSecret\": \"test-secret\""),
 		},
 	}
@@ -188,7 +188,7 @@ func TestExtractAzureCredentials_AppIdVariant(t *testing.T) {
 	m := &types.Match{
 		NamedGroups: map[string][]byte{"client_secret": []byte("test-secret")},
 		Snippet: types.Snippet{
-			Before: []byte("tenant_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\napp_id=11111111-2222-3333-4444-555555555555\n"),
+			Before:   []byte("tenant_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\napp_id=11111111-2222-3333-4444-555555555555\n"),
 			Matching: []byte("AZURE_CLIENT_SECRET=test-secret"),
 		},
 	}
@@ -453,8 +453,8 @@ func TestAzureRBACCondition_KeyVaultRoles(t *testing.T) {
 
 func TestAzureRBACCondition_ReaderOnlyRGLevel(t *testing.T) {
 	cond := &azureRBACCondition{
-		matchRoles:      []string{azureRoleReader},
-		onlyIfExclusive: true,
+		matchRoles:        []string{azureRoleReader},
+		onlyIfExclusive:   true,
 		resourceGroupOnly: true,
 		clientFactory: fakeAzureFactory(&mockAzureAPI{
 			subscriptions: []azureSubscription{{ID: "sub1"}},

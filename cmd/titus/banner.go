@@ -9,11 +9,11 @@ import (
 
 // ANSI color codes
 const (
-	colorRed    = "\033[31m"
-	colorCyan   = "\033[36m"
-	colorDim    = "\033[2m"
-	colorBold   = "\033[1m"
-	colorReset  = "\033[0m"
+	colorRed   = "\033[31m"
+	colorCyan  = "\033[36m"
+	colorDim   = "\033[2m"
+	colorBold  = "\033[1m"
+	colorReset = "\033[0m"
 )
 
 const banner = `

@@ -159,10 +159,10 @@ func testServiceNowEnumerator(t *testing.T, serverURL string, tables []string) *
 		tables = snDefaultTables
 	}
 	e, err := NewServiceNowEnumerator(ServiceNowConfig{
-		Instance: "https://mycompany.service-now.com",
-		Username: "admin",
-		Password: "secret",
-		Tables:   tables,
+		Instance:  "https://mycompany.service-now.com",
+		Username:  "admin",
+		Password:  "secret",
+		Tables:    tables,
 		RateLimit: 1000,
 	})
 	require.NoError(t, err)

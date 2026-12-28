@@ -150,9 +150,9 @@ type discordChannel struct {
 }
 
 type discordMessage struct {
-	ID        string `json:"id"`
-	Content   string `json:"content"`
-	Author    struct {
+	ID      string `json:"id"`
+	Content string `json:"content"`
+	Author  struct {
 		Username string `json:"username"`
 	} `json:"author"`
 	Timestamp string `json:"timestamp"`
@@ -280,9 +280,9 @@ func discordBuildPinsBlob(guildName, channelName string, pins []discordMessage) 
 // isTextChannel returns true for channel types that contain readable messages.
 func isTextChannel(chType int) bool {
 	switch chType {
-	case 0:  // GUILD_TEXT
+	case 0: // GUILD_TEXT
 		return true
-	case 5:  // GUILD_ANNOUNCEMENT
+	case 5: // GUILD_ANNOUNCEMENT
 		return true
 	case 15: // GUILD_FORUM
 		return true

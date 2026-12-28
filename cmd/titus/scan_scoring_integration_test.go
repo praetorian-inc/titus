@@ -112,7 +112,7 @@ func TestRunScan_E2E_AKIAFinding_PopulatesApplied(t *testing.T) {
 	origRuleset := scanRuleset
 	origAccessibility := scanAccessibility
 	scanOutputPath = dsPath
-	scanRuleset = "all" // np.aws.1 is in np.assets, not default
+	scanRuleset = "all"          // np.aws.1 is in np.assets, not default
 	scanAccessibility = "public" // disable accessibility penalty so this test isolates engine scoring
 	t.Cleanup(func() {
 		scanOutputPath = origOutputPath
@@ -178,7 +178,7 @@ func TestRunScan_UnscoredRule_StillEmitsFindingWithBaseOnly(t *testing.T) {
 	origRuleset := scanRuleset
 	origAccessibility := scanAccessibility
 	scanOutputPath = dsPath
-	scanRuleset = "all" // include np.slack.* rules
+	scanRuleset = "all"          // include np.slack.* rules
 	scanAccessibility = "public" // disable accessibility penalty so this test isolates engine scoring
 	t.Cleanup(func() {
 		scanOutputPath = origOutputPath

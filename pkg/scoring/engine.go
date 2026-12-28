@@ -34,9 +34,9 @@ type Engine struct {
 	cfg     EngineConfig
 	// warnf is pluggable for tests; defaults to stderr logging to match the
 	// matcher's warning style (cmd/titus/scan.go).
-	warnf func(format string, args ...any)
-	stats   HTTPModifierStats // aggregate HTTP modifier outcomes
-	statsMu sync.Mutex        // protects stats from concurrent Score() callers
+	warnf   func(format string, args ...any)
+	stats   HTTPModifierStats  // aggregate HTTP modifier outcomes
+	statsMu sync.Mutex         // protects stats from concurrent Score() callers
 	cache   *httpResponseCache // per-scan shared HTTP response cache
 }
 

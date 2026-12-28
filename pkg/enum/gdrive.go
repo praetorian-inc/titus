@@ -30,10 +30,10 @@ func (e *callbackErr) Error() string { return e.err.Error() }
 func (e *callbackErr) Unwrap() error { return e.err }
 
 const (
-	gdriveBaseDelay    = 500 * time.Millisecond
-	gdriveFileFields   = "nextPageToken, files(id,name,mimeType,size,owners(emailAddress),webViewLink,driveId,capabilities(canDownload,canCopy))"
-	gdriveDriveFields  = "nextPageToken, drives(id,name)"
-	gdriveFileListSize = 1000
+	gdriveBaseDelay     = 500 * time.Millisecond
+	gdriveFileFields    = "nextPageToken, files(id,name,mimeType,size,owners(emailAddress),webViewLink,driveId,capabilities(canDownload,canCopy))"
+	gdriveDriveFields   = "nextPageToken, drives(id,name)"
+	gdriveFileListSize  = 1000
 	gdriveDriveListSize = 100
 )
 
@@ -41,7 +41,7 @@ const (
 type GDriveScope int
 
 const (
-	GDriveScopeAll         GDriveScope = iota // my drive + shared-with-me + all shared drives
+	GDriveScopeAll          GDriveScope = iota // my drive + shared-with-me + all shared drives
 	GDriveScopeMine                            // only files in My Drive ('me' in owners)
 	GDriveScopeSharedWithMe                    // only files shared with me
 	GDriveScopeSharedDrives                    // walk every shared drive, no my-drive/shared-with-me pass
@@ -50,10 +50,10 @@ const (
 
 // GDriveConfig configures Google Drive enumeration.
 type GDriveConfig struct {
-	Token        string        // OAuth access token (optional if RefreshToken+ClientID+ClientSecret provided)
-	RefreshToken string        // OAuth refresh token; enables auto-refresh for long scans
-	ClientID     string        // OAuth client ID (required with RefreshToken)
-	ClientSecret string        // OAuth client secret (required with RefreshToken)
+	Token        string // OAuth access token (optional if RefreshToken+ClientID+ClientSecret provided)
+	RefreshToken string // OAuth refresh token; enables auto-refresh for long scans
+	ClientID     string // OAuth client ID (required with RefreshToken)
+	ClientSecret string // OAuth client secret (required with RefreshToken)
 
 	Scope   GDriveScope // which slice of Drive to enumerate
 	DriveID string      // required when Scope == GDriveScopeSingleDrive

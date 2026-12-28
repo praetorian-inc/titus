@@ -78,7 +78,7 @@ func TestPostgresValidator_ExtractCredentials(t *testing.T) {
 			wantErr:  false,
 		},
 		{
-			name:        "missing username",
+			name: "missing username",
 			namedGroups: map[string][]byte{
 				"password": []byte("pass"),
 				"host":     []byte("localhost"),
@@ -86,7 +86,7 @@ func TestPostgresValidator_ExtractCredentials(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:        "missing password",
+			name: "missing password",
 			namedGroups: map[string][]byte{
 				"username": []byte("user"),
 				"host":     []byte("localhost"),
@@ -94,7 +94,7 @@ func TestPostgresValidator_ExtractCredentials(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:        "missing host",
+			name: "missing host",
 			namedGroups: map[string][]byte{
 				"username": []byte("user"),
 				"password": []byte("pass"),

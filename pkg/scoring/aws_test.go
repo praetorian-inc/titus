@@ -80,7 +80,7 @@ func (m *mockSTS) GetCallerIdentity(_ context.Context, _ *sts.GetCallerIdentityI
 }
 
 type mockIAM struct {
-	policies    []string // policy names to return
+	policies     []string // policy names to return
 	listRolesErr error
 }
 

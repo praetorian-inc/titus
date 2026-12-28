@@ -25,8 +25,8 @@ type RuleStatus int
 
 const (
 	RuleCompleted RuleStatus = iota // Rule completed successfully
-	RuleTimedOut                     // Rule timed out
-	RuleError                        // Rule encountered an error
+	RuleTimedOut                    // Rule timed out
+	RuleError                       // Rule encountered an error
 )
 
 // RuleStat contains statistics about a single rule's execution

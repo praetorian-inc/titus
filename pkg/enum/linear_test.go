@@ -378,7 +378,7 @@ func TestLinearEnumerate_Pagination(t *testing.T) {
 								{
 									"id": "i1", "identifier": "ENG-1", "title": "First",
 									"description": "page1", "url": "https://linear.app/ENG-1",
-									"team": map[string]interface{}{"key": "ENG", "name": "Eng"},
+									"team":    map[string]interface{}{"key": "ENG", "name": "Eng"},
 									"project": nil,
 									"comments": map[string]interface{}{
 										"nodes":    []interface{}{},
@@ -399,7 +399,7 @@ func TestLinearEnumerate_Pagination(t *testing.T) {
 								{
 									"id": "i2", "identifier": "ENG-2", "title": "Second",
 									"description": "page2", "url": "https://linear.app/ENG-2",
-									"team": map[string]interface{}{"key": "ENG", "name": "Eng"},
+									"team":    map[string]interface{}{"key": "ENG", "name": "Eng"},
 									"project": nil,
 									"comments": map[string]interface{}{
 										"nodes":    []interface{}{},
@@ -467,7 +467,7 @@ func TestLinearEnumerate_FullIntegration(t *testing.T) {
 							{
 								"id": "i1", "identifier": "ENG-1", "title": "Issue 1",
 								"description": "desc", "url": "https://linear.app/ENG-1",
-								"team": map[string]interface{}{"key": "ENG", "name": "Eng"},
+								"team":    map[string]interface{}{"key": "ENG", "name": "Eng"},
 								"project": nil,
 								"comments": map[string]interface{}{
 									"nodes":    []interface{}{},
