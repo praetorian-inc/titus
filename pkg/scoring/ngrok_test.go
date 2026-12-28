@@ -1,6 +1,7 @@
 package scoring
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,15 +17,20 @@ func TestBuiltinNgrokScorer_IsRegisteredForRule(t *testing.T) {
 		got[m.Name] = m
 	}
 	for _, name := range []string{
-		"has-active-endpoints", "no-active-endpoints", "revoked-key",
+		"has-active-endpoints", "has-reserved-domains", "has-reserved-addrs",
+		"no-active-endpoints", "revoked-key",
 	} {
 		assert.Contains(t, got, name)
 	}
 }
 
-func TestBuiltinNgrokScorer_AllModifiersShareOneAuthedRequest(t *testing.T) {
+func TestBuiltinNgrokScorer_EndpointModifiersShareOneRequest(t *testing.T) {
 	s := builtinScorerFor(t, "kingfisher.ngrok.1")
+	endpointModifiers := []string{"has-active-endpoints", "no-active-endpoints", "revoked-key"}
 	for _, m := range s.Modifiers {
+		if !slices.Contains(endpointModifiers, m.Name) {
+			continue
+		}
 		cond, ok := m.Condition.(*httpCondition)
 		require.Truef(t, ok, "modifier %q should be http-backed", m.Name)
 		assert.Equal(t, "https://api.ngrok.com/endpoints", cond.url, "modifier %q", m.Name)
@@ -32,6 +38,40 @@ func TestBuiltinNgrokScorer_AllModifiersShareOneAuthedRequest(t *testing.T) {
 		assert.Equal(t, "bearer", cond.auth.Type, "modifier %q", m.Name)
 		assert.Equal(t, "token", cond.auth.SecretGroup, "modifier %q", m.Name)
 	}
+}
+
+func TestBuiltinNgrokScorer_ReservedDomainsUsesDomainsEndpoint(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.ngrok.1")
+	for _, m := range s.Modifiers {
+		if m.Name != "has-reserved-domains" {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.True(t, ok)
+		assert.Equal(t, "https://api.ngrok.com/reserved_domains", cond.url)
+		assert.Equal(t, "GET", cond.method)
+		assert.Equal(t, "bearer", cond.auth.Type)
+		assert.Equal(t, "token", cond.auth.SecretGroup)
+		return
+	}
+	t.Fatal("has-reserved-domains modifier not found")
+}
+
+func TestBuiltinNgrokScorer_ReservedAddrsUsesAddrsEndpoint(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.ngrok.1")
+	for _, m := range s.Modifiers {
+		if m.Name != "has-reserved-addrs" {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.True(t, ok)
+		assert.Equal(t, "https://api.ngrok.com/reserved_addrs", cond.url)
+		assert.Equal(t, "GET", cond.method)
+		assert.Equal(t, "bearer", cond.auth.Type)
+		assert.Equal(t, "token", cond.auth.SecretGroup)
+		return
+	}
+	t.Fatal("has-reserved-addrs modifier not found")
 }
 
 func TestBuiltinNgrokScorer_NgrokVersionHeader(t *testing.T) {
@@ -112,5 +152,17 @@ func TestBuiltinNgrokScorer_RevokedKeyCovers403(t *testing.T) {
 
 func TestBuiltinNgrokScorer_ModifierCount(t *testing.T) {
 	s := builtinScorerFor(t, "kingfisher.ngrok.1")
-	assert.Len(t, s.Modifiers, 3)
+	assert.Len(t, s.Modifiers, 5)
+}
+
+func TestBuiltinNgrokScorer_PriorityOrdering(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.ngrok.1")
+	prio := make(map[string]int, len(s.Modifiers))
+	for _, m := range s.Modifiers {
+		prio[m.Name] = m.Priority
+	}
+	assert.Greater(t, prio["has-active-endpoints"], prio["has-reserved-domains"])
+	assert.Greater(t, prio["has-reserved-domains"], prio["has-reserved-addrs"])
+	assert.Greater(t, prio["has-reserved-addrs"], prio["no-active-endpoints"])
+	assert.Greater(t, prio["no-active-endpoints"], prio["revoked-key"])
 }

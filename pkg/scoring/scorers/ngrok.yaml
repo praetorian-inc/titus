@@ -1,26 +1,41 @@
-# Ngrok API key scorer — active endpoint exposure (LAB-3356).
+# Ngrok API key scorer — endpoint exposure & reserved infrastructure (LAB-3407).
 #
 # Rule ID covered:
 #   kingfisher.ngrok.1 — Ngrok API Key: base_score 70
 #
-# GET /endpoints returns the list of active ngrok endpoints (tunnels).
-# The response JSON contains an "endpoints" array.
+# Three API endpoints are used:
+#
+#   GET /endpoints — active ngrok endpoints (tunnels).
+#     The response JSON contains an "endpoints" array.
+#
+#   GET /reserved_domains — custom domains reserved by the account.
+#     Persistent domains indicate phishing/C2 infrastructure.
+#
+#   GET /reserved_addrs — reserved TCP addresses.
+#     Persistent addresses indicate stable service exposure.
 #
 # Ngrok requires a bearer token and an ngrok-version header.
 #
 # Keys with active endpoints expose internal services to the internet,
 # making them a direct lateral-movement and data-exfiltration risk.
-# Keys with no active endpoints are valid but currently less dangerous.
+# Reserved domains/addresses indicate persistent infrastructure that
+# outlives individual tunnel sessions.
 #
-# All modifiers issue the SAME request. One network call per finding.
+# Modifiers sharing an anchor reuse the same cached HTTP call.
+# Up to three network calls per finding (endpoints + domains + addrs).
 #
 # Score outcomes (base 70):
-#   active endpoints:  70 + 10 = 80
-#   no endpoints:      70 - 10 = 60
-#   revoked:                      5
+#   active + domains + addrs:  70 + 10 + 5 + 5 = 90
+#   active + domains or addrs: 70 + 10 + 5     = 85
+#   active, no reserved:       70 + 10          = 80
+#   no active + domains + addrs: 70 - 10 + 5 + 5 = 70
+#   no active, no reserved:    70 - 10          = 60
+#   revoked:                                       5
 #
 # API documentation:
 #   https://ngrok.com/docs/api/resources/endpoints/
+#   https://ngrok.com/docs/api/resources/reserved-domains/
+#   https://ngrok.com/docs/api/resources/reserved-addrs/
 scorers:
   - name: ngrok-key-scope
     rule_ids:
@@ -45,6 +60,46 @@ scorers:
             path: ".endpoints"
             value: 1
         delta: 10
+
+      # --- Reserved domains: persistent custom domain infrastructure ---
+      # Custom domains (e.g. app.example.com) can be used for phishing
+      # or C2 and persist across tunnel restarts.
+      - name: has-reserved-domains
+        priority: 85
+        http: &ngrok_domains
+          method: GET
+          url: https://api.ngrok.com/reserved_domains
+          auth:
+            type: bearer
+            secret_group: "token"
+          headers:
+            - name: ngrok-version
+              value: "2"
+        fires_when:
+          json_array_length_gte:
+            path: ".reserved_domains"
+            value: 1
+        delta: 5
+
+      # --- Reserved addresses: persistent TCP address infrastructure ---
+      # Reserved TCP addresses provide stable endpoints for exposing
+      # internal services (databases, admin panels) across restarts.
+      - name: has-reserved-addrs
+        priority: 80
+        http: &ngrok_addrs
+          method: GET
+          url: https://api.ngrok.com/reserved_addrs
+          auth:
+            type: bearer
+            secret_group: "token"
+          headers:
+            - name: ngrok-version
+              value: "2"
+        fires_when:
+          json_array_length_gte:
+            path: ".reserved_addrs"
+            value: 1
+        delta: 5
 
       # --- No active endpoints: valid key but nothing exposed ---
       - name: no-active-endpoints
