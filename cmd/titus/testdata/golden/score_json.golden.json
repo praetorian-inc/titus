@@ -11,6 +11,7 @@
       "SuggestedSeverity": "high",
       "Applied": []
     },
-    "Matches": []
+    "Matches": [],
+    "earliest_locations": null
   }
 ]

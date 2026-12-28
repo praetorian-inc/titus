@@ -51,8 +51,9 @@ func matchLocations(s store.Store, m *types.Match) ([]types.Occurrence, error) {
 // blobLocations is every location of a blob plus whether the git history
 // index recorded only some of them.
 type blobLocations struct {
-	occs      []types.Occurrence
-	truncated bool
+	occs           []types.Occurrence
+	truncated      bool
+	truncatedRepos map[string]bool
 }
 
 // loadBlobLocations reads the locations of a match's blob and its truncation
@@ -66,7 +67,17 @@ func loadBlobLocations(s store.Store, m *types.Match) (blobLocations, error) {
 	if err != nil {
 		return blobLocations{}, fmt.Errorf("reading provenance of blob %s: %w", m.BlobID.Hex(), err)
 	}
-	return blobLocations{occs: occs, truncated: types.LocationsTruncated(provs)}, nil
+	locs := blobLocations{occs: occs}
+	for _, p := range provs {
+		if g, ok := p.(types.GitProvenance); ok && g.LocationsTruncated {
+			if locs.truncatedRepos == nil {
+				locs.truncatedRepos = make(map[string]bool)
+			}
+			locs.truncatedRepos[g.RepoPath] = true
+			locs.truncated = true
+		}
+	}
+	return locs, nil
 }
 
 // toJSONLocations converts occurrences to JSON locations, each carrying the

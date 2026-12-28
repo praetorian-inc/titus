@@ -185,6 +185,10 @@ titus report sources
 titus report sources all
 ```
 
+In JSON reports, `earliest_locations` maps each repository to the earliest recorded introduction of that finding across all selected matches. Local repositories without a remote use their absolute folder when available. The comparison uses committer time, then path, commit, line and column. The original `locations` arrays retain all occurrences, including ties.
+
+A null entry means the earliest location is unknown: the repository has incomplete history, a working-tree occurrence, or a missing commit or date. The field itself is null when there are no Git locations. For a single repository with a known introduction, the owning match's `file_path` points to that path.
+
 You can also control the output format at scan time with `--format`:
 
 ```bash

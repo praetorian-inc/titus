@@ -80,7 +80,23 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "github.com/acme/api": {
+        "path": "config/app.env",
+        "commit": "0000000000000000000000000000000000000001",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      },
+      "github.com/other/api": {
+        "path": "settings/app.env",
+        "commit": "0000000000000000000000000000000000000002",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "49dcc4312f3073f9aa40503eb17129082d744584",
@@ -144,7 +160,16 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "gitlab.example.com/acme/api": {
+        "path": "deploy.yml",
+        "commit": "0000000000000000000000000000000000000003",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "cb9a96f836452e7593b45f5bc3850f241839f05b",
@@ -208,7 +233,16 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "github.com/acme/team/api": {
+        "path": "a.txt",
+        "commit": "0000000000000000000000000000000000000004",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "d9cf7030a404dbf27959ea3ddde4ee1033c38d79",
@@ -272,7 +306,16 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "gitlab.example.com/acme/team/sub/api": {
+        "path": "b.txt",
+        "commit": "0000000000000000000000000000000000000005",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "17a1be81c5dad077626d05ee1517bab25f2c81ce",
@@ -336,7 +379,16 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "gitlab.example.com/acme/team-other/api": {
+        "path": "c.txt",
+        "commit": "0000000000000000000000000000000000000006",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "2afa6f7b2431d369cc49b3806f21af2627a9ae15",
@@ -400,7 +452,16 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "acme/api": {
+        "path": "h1.txt",
+        "commit": "0000000000000000000000000000000000000007",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "56d10fddd14bcd62f8f19ce0a23d846e676f9792",
@@ -464,7 +525,16 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "api": {
+        "path": "h2.txt",
+        "commit": "0000000000000000000000000000000000000008",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "2159b411f1fe157b0550b4ef0ffe356ed1d3c645",
@@ -528,7 +598,16 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "team/api": {
+        "path": "h3.txt",
+        "commit": "0000000000000000000000000000000000000009",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "6dd7595d87858e8bcc05b351357a45467474c86d",
@@ -592,7 +671,16 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "zzz/unrelated": {
+        "path": "h4.txt",
+        "commit": "000000000000000000000000000000000000000a",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   },
   {
     "ID": "81fd7c7c39976e69d40c32115c2c27ce37a8499f",
@@ -656,6 +744,15 @@
           }
         ]
       }
-    ]
+    ],
+    "earliest_locations": {
+      "github.com/acmecorp/api": {
+        "path": "d.txt",
+        "commit": "000000000000000000000000000000000000000b",
+        "commit_date": "2026-06-15T09:30:00Z",
+        "line": 3,
+        "column": 7
+      }
+    }
   }
 ]
