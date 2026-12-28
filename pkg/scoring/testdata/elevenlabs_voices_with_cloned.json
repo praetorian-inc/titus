@@ -1,0 +1,22 @@
+{
+  "voices": [
+    {
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "name": "Adam",
+      "category": "premade",
+      "labels": {"accent": "american", "age": "middle aged", "gender": "male"}
+    },
+    {
+      "voice_id": "21m00Tcm4TlvDq8ikWAM",
+      "name": "Rachel",
+      "category": "premade",
+      "labels": {"accent": "american", "age": "young", "gender": "female"}
+    },
+    {
+      "voice_id": "custom_abc123def456",
+      "name": "My Clone",
+      "category": "cloned",
+      "labels": {"accent": "british", "age": "middle aged", "gender": "male"}
+    }
+  ]
+}

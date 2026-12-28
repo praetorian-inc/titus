@@ -1,0 +1,16 @@
+{
+  "tier": "free",
+  "character_count": 1200,
+  "character_limit": 10000,
+  "can_extend_character_limit": false,
+  "allowed_to_extend_character_limit": false,
+  "next_character_count_reset_unix": 1735689600,
+  "voice_limit": 3,
+  "max_voice_add_edits": 0,
+  "voice_add_edit_counter": 0,
+  "professional_voice_limit": 0,
+  "can_use_instant_voice_cloning": false,
+  "can_use_professional_voice_cloning": false,
+  "currency": "usd",
+  "status": "active"
+}
