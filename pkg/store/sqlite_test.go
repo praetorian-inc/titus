@@ -570,6 +570,50 @@ func writeLegacyDatastore(t *testing.T, path string, blob types.BlobID) {
 	require.NoError(t, err)
 }
 
+func TestSQLiteMatchMetadataAcrossUpgradeAndReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "matches.db")
+	blob := types.ComputeBlobID([]byte("marker"))
+	writeLegacyDatastore(t, path, blob)
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO rules VALUES ('test', 'Test', 'marker', 'rule')`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO matches (blob_id, rule_id, structural_id, offset_start, offset_end, finding_id)
+		VALUES (?, 'test', 'old', 0, 1, 42)`, blob.Hex())
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	s, err := NewSQLite(path)
+	require.NoError(t, err)
+	named := map[string][]byte{"label": []byte("marker"), "number": {0, 0xff, 1}}
+	groups := [][]byte{named["label"], named["number"]}
+	id := types.ComputeFindingID("rule", groups)
+	require.NoError(t, s.AddMatch(&types.Match{
+		BlobID: blob, RuleID: "test", StructuralID: "new", FindingID: id,
+		Groups: groups, NamedGroups: named,
+	}))
+	require.NoError(t, s.Close())
+
+	s, err = NewSQLite(path)
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+	check := func(rows []*types.Match, err error) {
+		t.Helper()
+		require.NoError(t, err)
+		require.Len(t, rows, 2)
+		byID := map[string]*types.Match{rows[0].StructuralID: rows[0], rows[1].StructuralID: rows[1]}
+		require.NotNil(t, byID["old"])
+		require.NotNil(t, byID["new"])
+		assert.Empty(t, byID["old"].FindingID)
+		assert.Nil(t, byID["old"].NamedGroups)
+		assert.Equal(t, id, byID["new"].FindingID)
+		assert.Equal(t, named, byID["new"].NamedGroups)
+		assert.Equal(t, groups, byID["new"].Groups)
+	}
+	check(s.GetMatches(blob))
+	check(s.GetAllMatches())
+}
+
 func TestSQLite_OpensPreChangeDatastore(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	blob := types.ComputeBlobID([]byte("secret"))

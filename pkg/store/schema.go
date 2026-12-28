@@ -114,6 +114,8 @@ func createMatchesTable(db *sql.DB) error {
 			validation_message TEXT,
 			validation_timestamp TEXT,
 			finding_id INTEGER,
+			finding_structural_id TEXT,
+			named_groups_json TEXT,
 			start_line INTEGER,
 			start_column INTEGER,
 			end_line INTEGER,
@@ -122,6 +124,14 @@ func createMatchesTable(db *sql.DB) error {
 	`)
 	if err != nil {
 		return err
+	}
+	// Keep the legacy integer finding_id distinct from Titus's content ID.
+	// Existing rows have no recorded capture names or content ID.
+	for _, col := range []string{"finding_structural_id", "named_groups_json"} {
+		_, err := db.Exec("ALTER TABLE matches ADD COLUMN " + col + " TEXT")
+		if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("adding matches.%s: %w", col, err)
+		}
 	}
 	// GetMatches looks matches up by blob_id once per already-stored blob
 	// on an --incremental rescan, so it must not scan the whole table.

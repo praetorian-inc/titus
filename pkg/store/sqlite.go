@@ -106,14 +106,25 @@ func (s *SQLiteStore) AddMatch(m *types.Match) error {
 		endColumn = sql.NullInt64{Int64: int64(m.Location.Source.End.Column), Valid: true}
 	}
 
-	// finding_id is null for now
-	var findingID sql.NullInt64
+	var namedGroups sql.NullString
+	if m.NamedGroups != nil {
+		data, err := json.Marshal(m.NamedGroups)
+		if err != nil {
+			return fmt.Errorf("serializing named groups: %w", err)
+		}
+		namedGroups = sql.NullString{String: string(data), Valid: true}
+	}
 
-	_, err = s.e.Exec(`INSERT OR IGNORE INTO matches (blob_id, rule_id, structural_id, offset_start, offset_end, snippet_before, snippet_matching, snippet_after, groups_json, validation_status, validation_confidence, validation_message, validation_timestamp, finding_id, start_line, start_column, end_line, end_column) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = s.e.Exec(`INSERT OR IGNORE INTO matches (
+		blob_id, rule_id, structural_id, offset_start, offset_end,
+		snippet_before, snippet_matching, snippet_after, groups_json,
+		validation_status, validation_confidence, validation_message, validation_timestamp,
+		finding_structural_id, named_groups_json, start_line, start_column, end_line, end_column
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.BlobID.Hex(), m.RuleID, m.StructuralID, m.Location.Offset.Start, m.Location.Offset.End,
 		m.Snippet.Before, m.Snippet.Matching, m.Snippet.After, groupsJSON,
 		validationStatus, validationConfidence, validationMessage, validationTimestamp,
-		findingID, startLine, startColumn, endLine, endColumn)
+		m.FindingID, namedGroups, startLine, startColumn, endLine, endColumn)
 	return err
 }
 
@@ -128,8 +139,14 @@ func (s *SQLiteStore) HasMatches(blobID types.BlobID) (bool, error) {
 	return err == nil, err
 }
 
+const selectMatches = `SELECT m.blob_id, m.rule_id, r.name, m.structural_id, m.offset_start, m.offset_end,
+	m.snippet_before, m.snippet_matching, m.snippet_after, m.groups_json,
+	m.validation_status, m.validation_confidence, m.validation_message, m.validation_timestamp,
+	m.finding_structural_id, m.named_groups_json, m.start_line, m.start_column, m.end_line, m.end_column
+	FROM matches m JOIN rules r ON m.rule_id = r.id`
+
 func (s *SQLiteStore) GetMatches(blobID types.BlobID) ([]*types.Match, error) {
-	rows, err := s.e.Query(`SELECT m.blob_id, m.rule_id, r.name, m.structural_id, m.offset_start, m.offset_end, m.snippet_before, m.snippet_matching, m.snippet_after, m.groups_json, m.validation_status, m.validation_confidence, m.validation_message, m.validation_timestamp, m.finding_id, m.start_line, m.start_column, m.end_line, m.end_column FROM matches m JOIN rules r ON m.rule_id = r.id WHERE m.blob_id = ?`, blobID.Hex())
+	rows, err := s.e.Query(selectMatches+" WHERE m.blob_id = ?", blobID.Hex())
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +155,7 @@ func (s *SQLiteStore) GetMatches(blobID types.BlobID) ([]*types.Match, error) {
 }
 
 func (s *SQLiteStore) GetAllMatches() ([]*types.Match, error) {
-	rows, err := s.e.Query(`SELECT m.blob_id, m.rule_id, r.name, m.structural_id, m.offset_start, m.offset_end, m.snippet_before, m.snippet_matching, m.snippet_after, m.groups_json, m.validation_status, m.validation_confidence, m.validation_message, m.validation_timestamp, m.finding_id, m.start_line, m.start_column, m.end_line, m.end_column FROM matches m JOIN rules r ON m.rule_id = r.id`)
+	rows, err := s.e.Query(selectMatches)
 	if err != nil {
 		return nil, err
 	}
@@ -673,11 +690,12 @@ func scanMatches(rows *sql.Rows) ([]*types.Match, error) {
 		var snippetBefore, snippetMatching, snippetAfter []byte
 		var validationStatus, validationMessage, validationTimestamp sql.NullString
 		var validationConfidence sql.NullFloat64
-		var findingID, startLine, startColumn, endLine, endColumn sql.NullInt64
+		var findingID, namedGroups sql.NullString
+		var startLine, startColumn, endLine, endColumn sql.NullInt64
 		err := rows.Scan(&blobIDHex, &m.RuleID, &m.RuleName, &m.StructuralID, &m.Location.Offset.Start, &m.Location.Offset.End,
 			&snippetBefore, &snippetMatching, &snippetAfter, &groupsJSON,
 			&validationStatus, &validationConfidence, &validationMessage, &validationTimestamp,
-			&findingID, &startLine, &startColumn, &endLine, &endColumn)
+			&findingID, &namedGroups, &startLine, &startColumn, &endLine, &endColumn)
 		if err != nil {
 			return nil, err
 		}
@@ -685,6 +703,12 @@ func scanMatches(rows *sql.Rows) ([]*types.Match, error) {
 		m.Snippet = types.Snippet{Before: snippetBefore, Matching: snippetMatching, After: snippetAfter}
 		if groupsJSON.Valid {
 			m.Groups, _ = deserializeGroups(groupsJSON.String)
+		}
+		m.FindingID = findingID.String
+		if namedGroups.Valid {
+			if err := json.Unmarshal([]byte(namedGroups.String), &m.NamedGroups); err != nil {
+				return nil, fmt.Errorf("decoding named groups for match %s: %w", m.StructuralID, err)
+			}
 		}
 		if validationStatus.Valid {
 			m.ValidationResult = &types.ValidationResult{

@@ -71,6 +71,8 @@ titus scan path/to/code --validate
 
 Results are written to a datastore (`titus.ds` by default) and printed to the console.
 
+SQLite keeps each new match's `FindingID` and `NamedGroups` for later reports. Older datastores open without a reset. Matches written before these fields were stored retain an empty ID and null named captures.
+
 ### Subcommands
 
 <!-- BEGIN generated: cli-subcommands -->
