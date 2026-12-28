@@ -984,20 +984,7 @@ func (m *VectorscanMatcher) DrainTimedOut() ([]*types.Match, error) {
 					break
 				}
 				lastEnd = match.Index + match.Length
-				newMatch := cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines)
-				local := newMatch.Location.Offset
-				if j.start != 0 {
-					AdjustMatchOffset(newMatch, Chunk{StartOffset: j.start}, j.rule.StructuralID)
-				}
-				// Neighboring chunks can rediscover the same absolute match.
-				if _, duplicate := seen[newMatch.StructuralID]; !duplicate {
-					if seen != nil {
-						seen[newMatch.StructuralID] = struct{}{}
-					}
-					newMatch.Location.Source.Start = j.sourcePoint(local.Start)
-					newMatch.Location.Source.End = j.sourcePoint(local.End)
-					found = append(found, newMatch)
-				}
+				found = append(found, cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines))
 
 				match, err = re.FindNextMatch(match)
 				if err != nil {
@@ -1011,10 +998,20 @@ func (m *VectorscanMatcher) DrainTimedOut() ([]*types.Match, error) {
 					break
 				}
 			}
+			j.locate(found)
 			return found
 		}()
 
-		all = append(all, jobMatches...)
+		for _, hit := range jobMatches {
+			// Neighboring chunks can rediscover the same absolute match.
+			if seen != nil {
+				if _, duplicate := seen[hit.StructuralID]; duplicate {
+					continue
+				}
+				seen[hit.StructuralID] = struct{}{}
+			}
+			all = append(all, hit)
+		}
 	}
 
 	return all, nil

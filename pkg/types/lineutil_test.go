@@ -73,3 +73,44 @@ func TestComputeLineColumn(t *testing.T) {
 		})
 	}
 }
+
+func TestPopulateSourcePositions(t *testing.T) {
+	// Byte columns, not rune columns. CR counts as a byte; only LF ends a line.
+	content := []byte("π\r\nab\xff\nz")
+	cases := []struct {
+		span OffsetSpan
+		want SourceSpan
+	}{
+		{OffsetSpan{0, 2}, SourceSpan{SourcePoint{1, 1}, SourcePoint{1, 3}}},
+		{OffsetSpan{2, 4}, SourceSpan{SourcePoint{1, 3}, SourcePoint{2, 1}}},
+		{OffsetSpan{4, 9}, SourceSpan{SourcePoint{2, 1}, SourcePoint{3, 2}}},
+		{OffsetSpan{6, 7}, SourceSpan{SourcePoint{2, 3}, SourcePoint{2, 4}}},
+		{OffsetSpan{3, 3}, SourceSpan{SourcePoint{1, 4}, SourcePoint{1, 4}}},
+		{OffsetSpan{-1, 50}, SourceSpan{SourcePoint{1, 1}, SourcePoint{3, 2}}},
+	}
+	var matches []*Match
+	for _, tc := range cases {
+		matches = append(matches, &Match{Location: Location{Offset: tc.span}})
+	}
+	PopulateSourcePositions(content, matches)
+	for i, m := range matches {
+		if m.Location.Offset != cases[i].span || m.Location.Source != cases[i].want {
+			t.Errorf("match %d: got %+v, want %+v", i, m.Location, cases[i])
+		}
+	}
+}
+
+func BenchmarkPopulateSourcePositions(b *testing.B) {
+	content := make([]byte, 512<<10)
+	matches := make([]*Match, 4096)
+	for i := range matches {
+		start := int64(i * 128)
+		content[start+127] = '\n'
+		matches[i] = &Match{Location: Location{Offset: OffsetSpan{start, start + 10}}}
+	}
+	b.SetBytes(int64(len(content)))
+	b.ReportAllocs()
+	for b.Loop() {
+		PopulateSourcePositions(content, matches)
+	}
+}

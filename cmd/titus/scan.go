@@ -440,14 +440,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 					continue
 				}
 
-				for _, match := range matches {
-					startLine, startCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.Start))
-					endLine, endCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.End))
-					match.Location.Source.Start.Line = startLine
-					match.Location.Source.Start.Column = startCol
-					match.Location.Source.End.Line = endLine
-					match.Location.Source.End.Column = endCol
-				}
+				types.PopulateSourcePositions(job.content, matches)
 
 				validateMatches(ctx, validationEngine, matches, verbose)
 				matchCount.Add(int64(len(matches)))
@@ -1105,14 +1098,7 @@ func runRepoScan(cmd *cobra.Command, rt repoTarget) error {
 					return fmt.Errorf("matching content: %w", err)
 				}
 
-				for _, match := range matches {
-					startLine, startCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.Start))
-					endLine, endCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.End))
-					match.Location.Source.Start.Line = startLine
-					match.Location.Source.Start.Column = startCol
-					match.Location.Source.End.Line = endLine
-					match.Location.Source.End.Column = endCol
-				}
+				types.PopulateSourcePositions(job.content, matches)
 
 				validateMatches(ctx, validationEngine, matches, verbose)
 				matchCount.Add(int64(len(matches)))
@@ -1365,14 +1351,7 @@ func runS3Scan(cmd *cobra.Command, bucket, prefix string) error {
 					continue
 				}
 
-				for _, match := range matches {
-					startLine, startCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.Start))
-					endLine, endCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.End))
-					match.Location.Source.Start.Line = startLine
-					match.Location.Source.Start.Column = startCol
-					match.Location.Source.End.Line = endLine
-					match.Location.Source.End.Column = endCol
-				}
+				types.PopulateSourcePositions(job.content, matches)
 
 				validateMatches(ctx, validationEngine, matches, verbose)
 				matchCount.Add(int64(len(matches)))
@@ -1655,14 +1634,7 @@ func runAsanaScan(cmd *cobra.Command, scope enum.AsanaScope, gid string) error {
 					continue
 				}
 
-				for _, match := range matches {
-					startLine, startCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.Start))
-					endLine, endCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.End))
-					match.Location.Source.Start.Line = startLine
-					match.Location.Source.Start.Column = startCol
-					match.Location.Source.End.Line = endLine
-					match.Location.Source.End.Column = endCol
-				}
+				types.PopulateSourcePositions(job.content, matches)
 
 				validateMatches(ctx, validationEngine, matches, verbose)
 				matchCount.Add(int64(len(matches)))
@@ -1944,14 +1916,7 @@ func runGDriveScan(cmd *cobra.Command, scope enum.GDriveScope, driveID string) e
 					continue
 				}
 
-				for _, match := range matches {
-					startLine, startCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.Start))
-					endLine, endCol := types.ComputeLineColumn(job.content, int(match.Location.Offset.End))
-					match.Location.Source.Start.Line = startLine
-					match.Location.Source.Start.Column = startCol
-					match.Location.Source.End.Line = endLine
-					match.Location.Source.End.Column = endCol
-				}
+				types.PopulateSourcePositions(job.content, matches)
 
 				validateMatches(ctx, validationEngine, matches, verbose)
 				matchCount.Add(int64(len(matches)))
