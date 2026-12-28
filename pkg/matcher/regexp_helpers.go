@@ -7,33 +7,23 @@ import (
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
-// runeSpanToByteSpan converts a rune-based span to a byte-based span.
-// regexp2 returns Match.Index and Match.Length as rune counts, not byte counts.
-// See: https://github.com/dlclark/regexp2/blob/master/match.go (Capture struct documentation)
-func runeSpanToByteSpan(content []byte, runeStart, runeLength int) (byteStart, byteEnd int) {
-	runeEnd := runeStart + runeLength
-	byteStart = len(content)
-	byteEnd = len(content)
+// A matchCursor belongs to one rule on one input. regexp2 returns rune
+// indices in match order, so each byte only needs to be decoded once.
+type matchCursor struct {
+	content          []byte
+	runePos, bytePos int
+}
 
-	runeIdx := 0
-	byteIdx := 0
-	for byteIdx < len(content) {
-		if runeIdx == runeStart {
-			byteStart = byteIdx
-		}
-		if runeIdx == runeEnd {
-			byteEnd = byteIdx
-			return
-		}
-		_, size := utf8.DecodeRune(content[byteIdx:])
-		byteIdx += size
-		runeIdx++
+func (c *matchCursor) byteOffset(pos int) int {
+	if pos < c.runePos {
+		c.runePos, c.bytePos = 0, 0
 	}
-	// If runeEnd lands exactly at the end of content
-	if runeIdx == runeEnd {
-		byteEnd = byteIdx
+	for c.runePos < pos && c.bytePos < len(c.content) {
+		_, size := utf8.DecodeRune(c.content[c.bytePos:])
+		c.bytePos += size
+		c.runePos++
 	}
-	return
+	return c.bytePos
 }
 
 // extractCaptureGroups extracts positional capture groups from a regexp2 match.
@@ -66,26 +56,21 @@ func extractNamedGroups(match *regexp2.Match, groupNames []string) map[string][]
 	return namedGroups
 }
 
-// buildMatchResult constructs a types.Match from match data.
-// runeStart and runeLength come from regexp2.Match.Index and Match.Length (rune-based).
-// matchedText should be obtained from regexp2.Match.String().
-func buildMatchResult(
+func (c *matchCursor) buildMatch(
 	blobID types.BlobID,
 	rule *types.Rule,
-	runeStart int,
-	runeLength int,
-	matchedText []byte,
-	groups [][]byte,
-	namedGroups map[string][]byte,
-	content []byte,
+	match *regexp2.Match,
+	groupNames []string,
 	contextLines int,
 ) *types.Match {
-	// Convert rune-based span to byte-based span
-	start, end := runeSpanToByteSpan(content, runeStart, runeLength)
+	start := c.byteOffset(match.Index)
+	end := c.byteOffset(match.Index + match.Length)
+	groups := extractCaptureGroups(match)
+	namedGroups := extractNamedGroups(match, groupNames)
 
 	var before, after []byte
 	if contextLines > 0 {
-		before, after = ExtractContext(content, start, end, contextLines)
+		before, after = ExtractContext(c.content, start, end, contextLines)
 	}
 
 	result := &types.Match{
@@ -102,7 +87,7 @@ func buildMatchResult(
 		NamedGroups: namedGroups,
 		Snippet: types.Snippet{
 			Before:   before,
-			Matching: matchedText,
+			Matching: []byte(match.String()),
 			After:    after,
 		},
 	}
