@@ -208,8 +208,17 @@ func writeEnumWarnings(w io.Writer, idx *blobIndex, revOverlong int) {
 // collectBlobEntries runs git rev-list --all --objects and returns its
 // deduplicated blob entries and record counts.
 func (e *GitEnumerator) collectBlobEntries(ctx context.Context) (revList, error) {
-	// rev-list's missing=print mode lists objects a partial clone lacks as "?<id>"
-	// instead of failing or lazily fetching them (V1).
+	// A blob-only walk avoids streaming tree bodies through cat-file. It
+	// must fail on missing objects: combining the filter with missing=print
+	// silently hides missing subtrees (including those under tree tags).
+	rl, err := runRevList(ctx, e.config.Root, nil, "rev-list", "--all", "--objects", "--filter=object:type=blob", "--missing=error")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || !exit.Exited() || ctx.Err() != nil {
+		return rl, err
+	}
+	// For incomplete repositories and Git versions without object:type,
+	// discard the partial result and use the original authoritative walk.
+	// Both commands run with lazy fetching disabled.
 	return runRevList(ctx, e.config.Root, nil, "rev-list", "--all", "--objects", "--missing=print")
 }
 
