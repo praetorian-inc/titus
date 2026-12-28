@@ -30,8 +30,14 @@ type HTTPDef struct {
 	SuccessCodes        []int    `yaml:"success_codes"`
 	FailureCodes        []int    `yaml:"failure_codes"`
 	SuccessBodyContains string   `yaml:"success_body_contains,omitempty"` // Response body must contain this string for success
+	SuccessJSONBool     string   `yaml:"success_json_bool,omitempty"`     // Top-level field that must explicitly be true
 	FailureBodyContains string   `yaml:"failure_body_contains,omitempty"` // Response body containing this string indicates failure
 	Pull                PullDef  `yaml:"pull,omitempty"`
+}
+
+func (h *HTTPDef) needsBody() bool {
+	return h.SuccessBodyContains != "" || h.FailureBodyContains != "" ||
+		h.SuccessJSONBool != "" || len(h.Pull.JSON) > 0
 }
 
 // PullDef names response fields copied onto a valid ValidationResult.

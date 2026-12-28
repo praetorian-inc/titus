@@ -38,7 +38,7 @@ type exampleBaseline struct {
 }
 
 // knownExampleFailures is the burn-down list for LAB-6096: rules that cannot
-// detect the examples they document. 19 rules remain of the 533 carrying examples.
+// detect the examples they document.
 //
 // TO FIX A RULE, DELETE ITS LINE HERE. TestRuleExamples_KnownFailuresMatchBaseline
 // fails if a listed rule's failures no longer match exactly, so the list cannot
@@ -65,7 +65,6 @@ var knownExampleFailures = map[string]exampleBaseline{
 	"kingfisher.jira.1":         {regex: nil, filter: []int{0, 1}, total: 2},
 	"kingfisher.privkey.1":      {regex: nil, filter: []int{0}, total: 1},
 	"kingfisher.privkey.2":      {regex: nil, filter: []int{4}, total: 5},
-	"kingfisher.recaptcha.1":    {regex: nil, filter: []int{0, 1, 2}, total: 3},
 	"kingfisher.runway.1":       {regex: nil, filter: []int{0, 1, 2, 3}, total: 4},
 	"kingfisher.scraperapi.1":   {regex: nil, filter: []int{1}, total: 2},
 	"kingfisher.sendbird.2":     {regex: nil, filter: []int{0}, total: 1},

@@ -14,8 +14,9 @@ import (
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
-func Test_recaptcha_Valid(t *testing.T) {
-	runCassetteCase(t, "recaptcha.yaml", "kingfisher.recaptcha.1", "testdata/recaptcha/valid", types.StatusValid)
+// A live production secret does not make the dummy challenge token valid.
+func Test_recaptcha_ValidSecretWithDummyChallenge(t *testing.T) {
+	runCassetteCase(t, "recaptcha.yaml", "kingfisher.recaptcha.1", "testdata/recaptcha/valid", types.StatusUndetermined)
 }
 
 func Test_recaptcha_Invalid(t *testing.T) {
