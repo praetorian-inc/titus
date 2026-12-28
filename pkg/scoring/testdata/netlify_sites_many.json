@@ -1,0 +1,47 @@
+[
+  {
+    "id": "site-001",
+    "state": "ready",
+    "name": "production-app",
+    "url": "https://production-app.netlify.app",
+    "admin_url": "https://app.netlify.com/sites/production-app",
+    "deploy_url": "https://production-app.netlify.app",
+    "account_slug": "acme-corp"
+  },
+  {
+    "id": "site-002",
+    "state": "ready",
+    "name": "staging-app",
+    "url": "https://staging-app.netlify.app",
+    "admin_url": "https://app.netlify.com/sites/staging-app",
+    "deploy_url": "https://staging-app.netlify.app",
+    "account_slug": "acme-corp"
+  },
+  {
+    "id": "site-003",
+    "state": "ready",
+    "name": "docs-site",
+    "url": "https://docs-site.netlify.app",
+    "admin_url": "https://app.netlify.com/sites/docs-site",
+    "deploy_url": "https://docs-site.netlify.app",
+    "account_slug": "acme-corp"
+  },
+  {
+    "id": "site-004",
+    "state": "ready",
+    "name": "marketing-site",
+    "url": "https://marketing-site.netlify.app",
+    "admin_url": "https://app.netlify.com/sites/marketing-site",
+    "deploy_url": "https://marketing-site.netlify.app",
+    "account_slug": "acme-corp"
+  },
+  {
+    "id": "site-005",
+    "state": "ready",
+    "name": "internal-tools",
+    "url": "https://internal-tools.netlify.app",
+    "admin_url": "https://app.netlify.com/sites/internal-tools",
+    "deploy_url": "https://internal-tools.netlify.app",
+    "account_slug": "acme-corp"
+  }
+]
