@@ -60,14 +60,7 @@ type VectorscanMatcher struct {
 	warnf        func(string, ...any)
 	matchTimeout time.Duration // initial per-match timeout; 500ms by default
 
-	// retryMu protects retryJobs, retryDropped, and the cap check.
-	// retryJobs is written by matchFallbackRules (and the hot-path regexp2 pass
-	// in matchChunk) and drained single-threaded by DrainTimedOut after the main
-	// scan completes.
-	retryMu      sync.Mutex
-	retryJobs    []retryJob
-	retryDropped int                       // count of jobs dropped due to queue cap
-	retryBlobs   map[types.BlobID]struct{} // blobs with a queued job; at most retryQueueCap entries
+	retryQueue
 
 	// blacklistMu protects blacklist, which tracks per-rule timeout counts.
 	blacklistMu sync.Mutex
@@ -526,7 +519,7 @@ func (m *VectorscanMatcher) MatchWithBlobIDAndOptions(content []byte, blobID typ
 
 	// Single chunk: direct matching
 	if len(chunks) == 1 {
-		return m.matchChunk(content, blobID, opts)
+		return m.matchChunk(content, nil, blobID, opts)
 	}
 
 	// Large file: process chunks and merge results
@@ -572,7 +565,7 @@ func (m *VectorscanMatcher) releaseScratch(s *hyperscan.Scratch) {
 // incompatible). Rather than using the inaccurate (from=0, to=end) locations,
 // we collect only the *set* of matched rule IDs from Hyperscan and then use
 // regexp2 (already compiled in m.regexCache) to find the precise match locations.
-func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts Options) (*MatchResult, error) {
+func (m *VectorscanMatcher) matchChunk(content, prefix []byte, blobID types.BlobID, opts Options) (*MatchResult, error) {
 	var scratch *hyperscan.Scratch
 
 	// Held for the whole match: Close frees the template scratch, drains the
@@ -653,7 +646,7 @@ func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts
 			if strings.Contains(err.Error(), "match timeout") {
 				// Queue for single-threaded retry; Hyperscan confirmed a match exists so
 				// dropping here would produce a false negative.
-				m.enqueueOrBlacklist(retryJob{content: content, blobID: blobID, rule: rule})
+				m.queueChunkRetry(content, prefix, blobID, rule)
 			} else if m.warnf != nil {
 				m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", rule.ID, blobID.Hex(), err)
 			}
@@ -677,7 +670,7 @@ func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts
 				match, err = re.FindNextMatch(match)
 				if err != nil {
 					if strings.Contains(err.Error(), "match timeout") {
-						m.enqueueOrBlacklist(retryJob{content: content, blobID: blobID, rule: rule})
+						m.queueChunkRetry(content, prefix, blobID, rule)
 					} else if m.warnf != nil {
 						m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", rule.ID, blobID.Hex(), err)
 					}
@@ -700,7 +693,7 @@ func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts
 			match, err = re.FindNextMatch(match)
 			if err != nil {
 				if strings.Contains(err.Error(), "match timeout") {
-					m.enqueueOrBlacklist(retryJob{content: content, blobID: blobID, rule: rule})
+					m.queueChunkRetry(content, prefix, blobID, rule)
 				} else if m.warnf != nil {
 					m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", rule.ID, blobID.Hex(), err)
 				}
@@ -714,7 +707,7 @@ func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts
 
 	// Match fallback rules using regexp2
 	if len(m.fallbackRules) > 0 {
-		fallbackMatches := m.matchFallbackRules(content, contentRunes, blobID)
+		fallbackMatches := m.matchFallbackRules(content, prefix, contentRunes, blobID)
 		for _, match := range fallbackMatches {
 			if !dedup.IsDuplicate(match) {
 				dedup.Add(match)
@@ -750,7 +743,7 @@ func (m *VectorscanMatcher) matchChunked(content []byte, chunks []Chunk, blobID 
 
 	// Process chunks (could be parallelized in future)
 	for _, chunk := range chunks {
-		result, err := m.matchChunk(chunk.Content, blobID, opts)
+		result, err := m.matchChunk(chunk.Content, content[:chunk.StartOffset], blobID, opts)
 		if err != nil && !opts.Tolerant {
 			return nil, err
 		}
@@ -815,7 +808,7 @@ func (m *VectorscanMatcher) matchChunked(content []byte, chunks []Chunk, blobID 
 
 // matchFallbackRules uses regexp2 to match patterns that are incompatible with Hyperscan.
 // It applies prefiltering to only check patterns whose keywords are found in content.
-func (m *VectorscanMatcher) matchFallbackRules(content []byte, contentRunes []rune, blobID types.BlobID) []*types.Match {
+func (m *VectorscanMatcher) matchFallbackRules(content, prefix []byte, contentRunes []rune, blobID types.BlobID) []*types.Match {
 	var matches []*types.Match
 
 	// Use prefilter to determine which fallback rules might match
@@ -847,7 +840,7 @@ func (m *VectorscanMatcher) matchFallbackRules(content []byte, contentRunes []ru
 		if err != nil {
 			if strings.Contains(err.Error(), "match timeout") {
 				// Queue for single-threaded retry by DrainTimedOut.
-				m.enqueueOrBlacklist(retryJob{content: content, blobID: blobID, rule: rule})
+				m.queueChunkRetry(content, prefix, blobID, rule)
 			} else if m.warnf != nil {
 				m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", rule.ID, blobID.Hex(), err)
 			}
@@ -869,7 +862,7 @@ func (m *VectorscanMatcher) matchFallbackRules(content []byte, contentRunes []ru
 				match, err = re.FindNextMatch(match)
 				if err != nil {
 					if strings.Contains(err.Error(), "match timeout") {
-						m.enqueueOrBlacklist(retryJob{content: content, blobID: blobID, rule: rule})
+						m.queueChunkRetry(content, prefix, blobID, rule)
 					} else if m.warnf != nil {
 						m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", rule.ID, blobID.Hex(), err)
 					}
@@ -886,7 +879,7 @@ func (m *VectorscanMatcher) matchFallbackRules(content []byte, contentRunes []ru
 			match, err = re.FindNextMatch(match)
 			if err != nil {
 				if strings.Contains(err.Error(), "match timeout") {
-					m.enqueueOrBlacklist(retryJob{content: content, blobID: blobID, rule: rule})
+					m.queueChunkRetry(content, prefix, blobID, rule)
 				} else if m.warnf != nil {
 					m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", rule.ID, blobID.Hex(), err)
 				}
@@ -896,6 +889,15 @@ func (m *VectorscanMatcher) matchFallbackRules(content []byte, contentRunes []ru
 	}
 
 	return matches
+}
+
+// Compute coordinates only on timeout. The queue must not retain prefix.
+func (m *VectorscanMatcher) queueChunkRetry(content, prefix []byte, id types.BlobID, rule *types.Rule) {
+	job := retryJob{content: content, blobID: id, rule: rule, start: len(prefix)}
+	if job.start != 0 {
+		job.origin.Line, job.origin.Column = types.ComputeLineColumn(prefix, job.start)
+	}
+	m.enqueueOrBlacklist(job)
 }
 
 // enqueueOrBlacklist applies the per-rule blacklist and queue-cap checks before
@@ -920,26 +922,7 @@ func (m *VectorscanMatcher) enqueueOrBlacklist(j retryJob) {
 		return
 	}
 
-	m.retryMu.Lock()
-	if len(m.retryJobs) < retryQueueCap {
-		m.retryJobs = append(m.retryJobs, j)
-		if m.retryBlobs == nil {
-			m.retryBlobs = make(map[types.BlobID]struct{})
-		}
-		m.retryBlobs[j.blobID] = struct{}{}
-	} else {
-		m.retryDropped++
-	}
-	m.retryMu.Unlock()
-}
-
-// HasPendingRetry reports whether a retry job for blobID is queued for
-// DrainTimedOut.
-func (m *VectorscanMatcher) HasPendingRetry(blobID types.BlobID) bool {
-	m.retryMu.Lock()
-	defer m.retryMu.Unlock()
-	_, ok := m.retryBlobs[blobID]
-	return ok
+	m.enqueue(j)
 }
 
 // DrainTimedOut replays any (content, blobID, rule) triples that timed out during
@@ -952,35 +935,7 @@ func (m *VectorscanMatcher) HasPendingRetry(blobID types.BlobID) bool {
 // through the same store pipeline as normal matches. Near-zero cost when no
 // timeouts occurred; overhead is proportional to the actual timeout count.
 func (m *VectorscanMatcher) DrainTimedOut() ([]*types.Match, error) {
-	m.retryMu.Lock()
-	jobs := m.retryJobs
-	m.retryJobs = nil
-	m.retryBlobs = nil
-	dropped := m.retryDropped
-	m.retryMu.Unlock()
-
-	if dropped > 0 {
-		if m.warnf != nil {
-			m.warnf("[warn] retry queue cap (%d) reached; %d (blob, rule) pairs were not retried\n",
-				retryQueueCap, dropped)
-		}
-	}
-
-	if len(jobs) == 0 {
-		return nil, nil
-	}
-
-	// Deduplicate: keep only one retry job per (blobID, rule.ID) pair.
-	seen := make(map[string]struct{})
-	deduped := jobs[:0]
-	for _, j := range jobs {
-		key := j.blobID.Hex() + "\x00" + j.rule.ID
-		if _, ok := seen[key]; !ok {
-			seen[key] = struct{}{}
-			deduped = append(deduped, j)
-		}
-	}
-	jobs = deduped
+	jobs := m.take(m.warnf)
 
 	retryTimeout := 10 * m.matchTimeout
 	if retryTimeout > 30*time.Second {
@@ -988,7 +943,12 @@ func (m *VectorscanMatcher) DrainTimedOut() ([]*types.Match, error) {
 	}
 
 	var all []*types.Match
-	for _, j := range jobs {
+	var seen map[string]struct{}
+	if len(jobs) > 1 {
+		seen = make(map[string]struct{})
+	}
+	for i, j := range jobs {
+		jobs[i].content = nil
 		re := m.regexCache[j.rule.Pattern]
 		if re == nil {
 			continue
@@ -1025,13 +985,19 @@ func (m *VectorscanMatcher) DrainTimedOut() ([]*types.Match, error) {
 				}
 				lastEnd = match.Index + match.Length
 				newMatch := cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines)
-				startLine, startCol := types.ComputeLineColumn(j.content, int(newMatch.Location.Offset.Start))
-				endLine, endCol := types.ComputeLineColumn(j.content, int(newMatch.Location.Offset.End))
-				newMatch.Location.Source.Start.Line = startLine
-				newMatch.Location.Source.Start.Column = startCol
-				newMatch.Location.Source.End.Line = endLine
-				newMatch.Location.Source.End.Column = endCol
-				found = append(found, newMatch)
+				local := newMatch.Location.Offset
+				if j.start != 0 {
+					AdjustMatchOffset(newMatch, Chunk{StartOffset: j.start}, j.rule.StructuralID)
+				}
+				// Neighboring chunks can rediscover the same absolute match.
+				if _, duplicate := seen[newMatch.StructuralID]; !duplicate {
+					if seen != nil {
+						seen[newMatch.StructuralID] = struct{}{}
+					}
+					newMatch.Location.Source.Start = j.sourcePoint(local.Start)
+					newMatch.Location.Source.End = j.sourcePoint(local.End)
+					found = append(found, newMatch)
+				}
 
 				match, err = re.FindNextMatch(match)
 				if err != nil {
