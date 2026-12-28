@@ -894,17 +894,6 @@ func (m *VectorscanMatcher) queueChunkRetry(content, prefix []byte, id types.Blo
 	m.enqueueOrBlacklist(job)
 }
 
-func (j retryJob) sourcePoint(offset int64) types.SourcePoint {
-	line, column := types.ComputeLineColumn(j.content, int(offset))
-	if j.start != 0 {
-		if line == 1 {
-			column += j.origin.Column - 1
-		}
-		line += j.origin.Line - 1
-	}
-	return types.SourcePoint{Line: line, Column: column}
-}
-
 // enqueueOrBlacklist applies the per-rule blacklist and queue-cap checks before
 // appending a retry job. Call this at every timeout site instead of directly
 // appending to retryJobs.

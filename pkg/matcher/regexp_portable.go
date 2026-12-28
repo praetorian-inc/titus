@@ -31,6 +31,17 @@ type retryJob struct {
 	origin types.SourcePoint
 }
 
+func (j retryJob) sourcePoint(offset int64) types.SourcePoint {
+	line, column := types.ComputeLineColumn(j.content, int(offset))
+	if j.start != 0 {
+		if line == 1 {
+			column += j.origin.Column - 1
+		}
+		line += j.origin.Line - 1
+	}
+	return types.SourcePoint{Line: line, Column: column}
+}
+
 // PortableRegexpMatcher implements Matcher using regexp2 for native (non-WASM) builds.
 // This is the non-CGO alternative to HyperscanMatcher, offering portability at the cost of performance.
 //
@@ -427,13 +438,8 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 				}
 				lastEnd = match.Index + match.Length
 				result := cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines)
-				// Compute line/col here since we have access to the original content.
-				startLine, startCol := types.ComputeLineColumn(j.content, int(result.Location.Offset.Start))
-				endLine, endCol := types.ComputeLineColumn(j.content, int(result.Location.Offset.End))
-				result.Location.Source.Start.Line = startLine
-				result.Location.Source.Start.Column = startCol
-				result.Location.Source.End.Line = endLine
-				result.Location.Source.End.Column = endCol
+				result.Location.Source.Start = j.sourcePoint(result.Location.Offset.Start)
+				result.Location.Source.End = j.sourcePoint(result.Location.Offset.End)
 				found = append(found, result)
 
 				match, err = re.FindNextMatch(match)
