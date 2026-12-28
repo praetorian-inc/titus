@@ -390,7 +390,7 @@ func runSummary(cmd *cobra.Command, args []string) error {
 	}
 	notices := selectionNotices(sel, unselectedHNR, len(findings))
 
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 	summary := aggregateSummary(findings, matchesByFinding, ruleMap)
 
 	colorEnabled := resolveColor()
@@ -437,7 +437,7 @@ func filterRejected(s store.Store, findings []*types.Finding, matches []*types.M
 	}
 
 	// Collect structural IDs of matches that belong to rejected findings
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 	rejectedMatchIDs := make(map[string]bool)
 	for fID := range rejectedFindingIDs {
 		for _, m := range matchesByFinding[fID] {
@@ -460,44 +460,6 @@ func filterRejected(s store.Store, findings []*types.Finding, matches []*types.M
 	}
 
 	return filteredFindings, filteredMatches, nil
-}
-
-// buildFindingMatchMap groups matches by finding ID using content-based computation.
-// It uses structural ID matching with a fallback to RuleID + Groups matching.
-//
-// Mirrored by pkg/explore.groupMatchesByFinding; keep the two in sync.
-// (cmd/titus is package main and cannot be imported, so the logic is duplicated.)
-func buildFindingMatchMap(findings []*types.Finding, matches []*types.Match, ruleMap map[string]*types.Rule) map[string][]*types.Match {
-	matchesByFinding := make(map[string][]*types.Match)
-	for _, m := range matches {
-		r, ok := ruleMap[m.RuleID]
-		if ok {
-			findingID := types.ComputeFindingID(r.StructuralID, m.Groups)
-			matchesByFinding[findingID] = append(matchesByFinding[findingID], m)
-		}
-	}
-
-	// Fallback for rules not in builtin rules
-	for _, f := range findings {
-		if _, exists := matchesByFinding[f.ID]; !exists {
-			for _, m := range matches {
-				if m.RuleID == f.RuleID && len(m.Groups) == len(f.Groups) {
-					groupsMatch := true
-					for i := range m.Groups {
-						if string(m.Groups[i]) != string(f.Groups[i]) {
-							groupsMatch = false
-							break
-						}
-					}
-					if groupsMatch {
-						matchesByFinding[f.ID] = append(matchesByFinding[f.ID], m)
-					}
-				}
-			}
-		}
-	}
-
-	return matchesByFinding
 }
 
 // formatSnippet combines before/matching/after and truncates to maxLen chars,
@@ -729,7 +691,7 @@ type jsonFinding struct {
 
 func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Finding, matches []*types.Match, ruleMap map[string]*types.Rule) error {
 	// Group matches by finding ID using content-based computation.
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 
 	// Cache location lookups per blob to avoid redundant store queries.
 	locationCache := make(map[types.BlobID]blobLocations)
@@ -783,7 +745,7 @@ func outputReportHuman(cmd *cobra.Command, s store.Store, findings []*types.Find
 	st := newStyles(resolveColor())
 
 	// Build content-based finding-to-match map
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 
 	// Cache location lookups per blob to avoid redundant store queries.
 	locationCache := make(map[types.BlobID]blobLocations)

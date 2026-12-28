@@ -2089,7 +2089,7 @@ func outputFindings(cmd *cobra.Command, s store.Store, ruleMap map[string]*types
 	if err != nil {
 		return fmt.Errorf("retrieving matches: %w", err)
 	}
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 	cache := make(map[types.BlobID]blobLocations)
 
 	_, _ = fmt.Fprintf(out, "\nFindings:\n")

@@ -302,7 +302,7 @@ func applySelection(s store.Store, sel *reportSelector, findings []*types.Findin
 		}
 	}
 
-	byFinding := buildFindingMatchMap(findings, retained, ruleMap)
+	byFinding := types.GroupMatchesByFinding(findings, retained, ruleMap)
 	keptFindings := make([]*types.Finding, 0, len(findings))
 	for _, f := range findings {
 		if len(byFinding[f.ID]) > 0 {
