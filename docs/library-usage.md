@@ -119,6 +119,9 @@ under `pattern_requirements.ignore_if_equals` in the rule YAML. Unlike
 For structured placeholders, `ignore_if_matches` accepts a Go regular expression
 matched against the entire capture. For example, `(?i)example[0-9]*` excludes
 `Example123` but leaves `myExample123` detectable. The loader compiles it once.
+For a published PEM fixture, `ignore_if_pem_sha256` takes one hex SHA-256
+digest of the decoded PEM payload, not the text, path, or public key.
+An undecodable block or a different payload is not excluded by this check.
 
 ### Filter Builtin Rules
 

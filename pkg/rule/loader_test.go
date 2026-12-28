@@ -442,6 +442,29 @@ func TestPlaceholderPatternJSON(t *testing.T) {
 	assert.False(t, req.IgnoreIfMatches.Match([]byte("retained")))
 }
 
+func TestLoadRule_PEMDigest(t *testing.T) {
+	const prefix = `rules:
+  - name: Test
+    id: test.pem
+    pattern: '(.*)'
+    base_score: 10
+    pattern_requirements:
+      ignore_if_pem_sha256: `
+	load := func(digest string) (*types.Rule, error) {
+		return NewLoader().LoadRule([]byte(prefix + "'" + digest + "'"))
+	}
+	digest := strings.Repeat("ab12", 16)
+	for _, value := range []string{digest, strings.ToUpper(digest)} {
+		r, err := load(value)
+		require.NoError(t, err)
+		require.Equal(t, digest, r.PatternRequirements.IgnorePEMSHA256)
+	}
+	for _, value := range []string{digest[:62], digest + "00", "gg" + digest[2:]} {
+		_, err := load(value)
+		require.ErrorContains(t, err, "test.pem: ignore_if_pem_sha256")
+	}
+}
+
 func TestLoadRule_NoPatternRequirements(t *testing.T) {
 	loader := NewLoader()
 

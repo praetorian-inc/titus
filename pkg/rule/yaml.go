@@ -10,6 +10,7 @@ type yamlPatternRequirements struct {
 	IgnoreIfContains []string `yaml:"ignore_if_contains,omitempty"`
 	IgnoreIfEquals   []string `yaml:"ignore_if_equals,omitempty"`
 	IgnoreIfMatches  string   `yaml:"ignore_if_matches,omitempty"`
+	IgnorePEMSHA256  string   `yaml:"ignore_if_pem_sha256,omitempty"`
 	Luhn             bool     `yaml:"luhn,omitempty"`
 }
 

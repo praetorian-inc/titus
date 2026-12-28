@@ -16,7 +16,8 @@ type PatternRequirements struct {
 	MinSpecialChars  int      `json:"min_special_chars,omitempty"`
 	SpecialChars     string   `json:"special_chars,omitempty"`
 	IgnoreIfContains []string `json:"ignore_if_contains,omitempty"`
-	IgnoreIfEquals   []string `json:"ignore_if_equals,omitempty"` // Exact, case-sensitive capture values
+	IgnoreIfEquals   []string `json:"ignore_if_equals,omitempty"`     // Exact, case-sensitive capture values
+	IgnorePEMSHA256  string   `json:"ignore_if_pem_sha256,omitempty"` // SHA-256 of the decoded PEM payload
 	Luhn             bool     `json:"luhn,omitempty"`
 
 	// IgnoreIfMatches matches a placeholder shape against the whole capture.
