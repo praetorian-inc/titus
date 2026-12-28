@@ -450,15 +450,21 @@ func (s *SQLiteStore) getAllProvenanceLegacy(blobID types.BlobID) ([]types.Prove
 	return result, rows.Err()
 }
 
-// insertBlobLocation keeps an existing row unchanged except that an empty host
-// is filled by a non-empty one; a recorded host is never overwritten.
+// Rescans can fill missing identity metadata. Never erase a recorded root,
+// host or truncation warning, including on rows upgraded from older stores.
 const insertBlobLocation = `INSERT INTO blob_locations
-	(blob_id, kind, repository, path, absolute_path, commit_hash, commit_ts, working_tree, host)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	(blob_id, kind, repository, path, absolute_path, commit_hash, commit_ts, working_tree, host, local_repo_root, locations_truncated)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(blob_id, kind, repository, path, absolute_path, commit_hash, working_tree)
-	DO UPDATE SET host = excluded.host WHERE blob_locations.host = '' AND excluded.host <> ''`
+	DO UPDATE SET
+		host = CASE WHEN blob_locations.host = '' THEN excluded.host ELSE blob_locations.host END,
+		local_repo_root = CASE WHEN blob_locations.local_repo_root = '' THEN excluded.local_repo_root ELSE blob_locations.local_repo_root END,
+		locations_truncated = MAX(blob_locations.locations_truncated, excluded.locations_truncated)
+	WHERE (blob_locations.host = '' AND excluded.host <> '')
+	   OR (blob_locations.local_repo_root = '' AND excluded.local_repo_root <> '')
+	   OR excluded.locations_truncated > blob_locations.locations_truncated`
 
-const selectBlobLocations = `SELECT kind, repository, path, absolute_path, commit_hash, commit_ts, working_tree, host
+const selectBlobLocations = `SELECT kind, repository, path, absolute_path, commit_hash, commit_ts, working_tree, host, local_repo_root, locations_truncated
 	FROM blob_locations WHERE blob_id = ?
 	ORDER BY blob_id, repository, path, commit_hash, absolute_path, working_tree`
 
@@ -499,7 +505,8 @@ func (s *SQLiteStore) insertOccurrences(blobID types.BlobID, occs []types.Occurr
 		if o.WorkingTree {
 			workingTree = 1
 		}
-		if _, err := stmt.Exec(blob, o.Kind, o.Repository, o.Path, o.AbsolutePath, o.Commit, commitTS, workingTree, o.Host); err != nil {
+		if _, err := stmt.Exec(blob, o.Kind, o.Repository, o.Path, o.AbsolutePath, o.Commit, commitTS, workingTree, o.Host,
+			o.LocalRepoRoot, o.LocationsTruncated); err != nil {
 			return fmt.Errorf("storing location: %w", err)
 		}
 	}
@@ -528,7 +535,8 @@ func (s *SQLiteStore) getLocations(blobID types.BlobID) ([]types.Occurrence, err
 	for rows.Next() {
 		o := types.Occurrence{HostRecorded: true}
 		var commitTS, workingTree int64
-		if err := rows.Scan(&o.Kind, &o.Repository, &o.Path, &o.AbsolutePath, &o.Commit, &commitTS, &workingTree, &o.Host); err != nil {
+		if err := rows.Scan(&o.Kind, &o.Repository, &o.Path, &o.AbsolutePath, &o.Commit, &commitTS, &workingTree, &o.Host,
+			&o.LocalRepoRoot, &o.LocationsTruncated); err != nil {
 			return nil, err
 		}
 		if commitTS != 0 {

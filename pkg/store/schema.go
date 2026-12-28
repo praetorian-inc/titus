@@ -289,6 +289,16 @@ func createBlobLocationsTable(db *sql.DB) error {
 	if err := addBlobLocationsHostColumn(db); err != nil {
 		return err
 	}
+	// Older locations retain the empty root and use provenance for truncation.
+	for _, column := range []string{
+		"local_repo_root TEXT NOT NULL DEFAULT ''",
+		"locations_truncated INTEGER NOT NULL DEFAULT 0",
+	} {
+		_, err := db.Exec("ALTER TABLE blob_locations ADD COLUMN " + column)
+		if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("adding blob location metadata: %w", err)
+		}
+	}
 	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_blob_locations_blob_id ON blob_locations(blob_id)`)
 	return err
 }

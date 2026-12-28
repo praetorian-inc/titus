@@ -82,8 +82,8 @@ func TestStore_Occurrences(t *testing.T) {
 				types.OccurrencesOf(types.GitProvenance{BlobPath: "config.yml", Commit: commitA, RepoRoot: "/x/two"}),
 			},
 			want: []types.Occurrence{
-				{Kind: "git", Path: "config.yml", AbsolutePath: "/x/one/config.yml", Commit: commitA.CommitID, CommitDate: commitA.CommitterTimestamp, HostRecorded: true},
-				{Kind: "git", Path: "config.yml", AbsolutePath: "/x/two/config.yml", Commit: commitA.CommitID, CommitDate: commitA.CommitterTimestamp, HostRecorded: true},
+				{Kind: "git", Path: "config.yml", AbsolutePath: "/x/one/config.yml", LocalRepoRoot: "/x/one", Commit: commitA.CommitID, CommitDate: commitA.CommitterTimestamp, HostRecorded: true},
+				{Kind: "git", Path: "config.yml", AbsolutePath: "/x/two/config.yml", LocalRepoRoot: "/x/two", Commit: commitA.CommitID, CommitDate: commitA.CommitterTimestamp, HostRecorded: true},
 			},
 		},
 		{
@@ -160,6 +160,34 @@ func TestStore_Occurrences(t *testing.T) {
 				assert.Equal(t, tc.want, got)
 			})
 		}
+	}
+}
+
+func TestStore_LocalLocationScopeSurvivesRescans(t *testing.T) {
+	for _, factory := range storeFactories {
+		t.Run(factory.name, func(t *testing.T) {
+			s := factory.open(t)
+			id := types.ComputeBlobID([]byte("marker"))
+			require.NoError(t, s.AddBlob(id, 6))
+			top := t.TempDir()
+			g := types.GitProvenance{
+				RepoPath: ".", RepoRoot: filepath.Join(top, "sub"), RepoTop: top,
+				Locations: []types.GitLocation{{Path: "x", WorkingTree: true}},
+			}
+			old := types.OccurrencesOf(g)
+			old[0].LocalRepoRoot = ""
+			require.NoError(t, s.AddOccurrences(id, old))
+			for _, truncated := range []bool{false, true, false} {
+				g.LocationsTruncated = truncated
+				require.NoError(t, s.AddOccurrences(id, types.OccurrencesOf(g)))
+			}
+			rows, err := s.GetOccurrences(id)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, filepath.ToSlash(top), rows[0].LocalRepoRoot)
+			assert.True(t, rows[0].LocationsTruncated)
+			assert.Equal(t, filepath.Join(top, "sub", "x"), rows[0].AbsolutePath)
+		})
 	}
 }
 

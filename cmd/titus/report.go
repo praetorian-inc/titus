@@ -668,9 +668,8 @@ func outputReportSARIF(cmd *cobra.Command, s store.Store, findings []*types.Find
 // jsonMatch is a shadow type for types.Match that adds file_path and
 // locations to the JSON output without modifying the shared types.Match
 // struct. Embedding *types.Match exposes all existing fields; the outer fields
-// take precedence over any same-named field on the embedded struct. file_path
-// is the first location's path (kept for existing consumers); locations lists
-// every location and is never null.
+// take precedence over any same-named field on the embedded struct.
+// file_path defaults to the first path; locations always retains every row.
 type jsonMatch struct {
 	*types.Match
 	FilePath  string         `json:"file_path"`
@@ -686,7 +685,8 @@ type jsonMatch struct {
 // the output will contain two "Matches" keys.
 type jsonFinding struct {
 	*types.Finding
-	Matches []jsonMatch `json:"Matches"`
+	Matches           []jsonMatch                  `json:"Matches"`
+	EarliestLocations map[string]*jsonIntroduction `json:"earliest_locations"`
 }
 
 func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Finding, matches []*types.Match, ruleMap map[string]*types.Rule) error {
@@ -702,6 +702,8 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 	for _, f := range findings {
 		ms := matchesByFinding[f.ID]
 		jms := make([]jsonMatch, 0, len(ms))
+		var earliest map[string]*jsonIntroduction
+		var legacyWorktrees []types.Occurrence
 		for _, m := range ms {
 			locs, ok := locationCache[m.BlobID]
 			if !ok {
@@ -715,6 +717,20 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 			if len(locs.occs) > 0 {
 				filePath = locs.occs[0].Path
 			}
+			for _, o := range locs.occs {
+				if o.Kind != "git" {
+					continue
+				}
+				if earliest == nil {
+					earliest = make(map[string]*jsonIntroduction)
+				}
+				if o.WorkingTree && o.LocalRepoRoot == "" && o.Host == "" && o.AbsolutePath != "" {
+					legacyWorktrees = append(legacyWorktrees, o)
+					continue
+				}
+				repo := introductionRepository(o)
+				recordIntroduction(earliest, repo, o, locs.truncatedRepos[repo], m.Location.Source.Start, len(jms))
+			}
 			jms = append(jms, jsonMatch{
 				Match:              m,
 				FilePath:           filePath,
@@ -722,7 +738,19 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 				LocationsTruncated: locs.truncated,
 			})
 		}
-		out = append(out, jsonFinding{Finding: f, Matches: jms})
+		if len(legacyWorktrees) != 0 {
+			resolveLegacyWorktrees(earliest, legacyWorktrees, ms, locationCache)
+		}
+		// Only redirect the legacy path on the match that owns the primary.
+		// A finding spanning repositories has no single primary path.
+		if len(earliest) == 1 {
+			for _, first := range earliest {
+				if first != nil {
+					jms[first.match].FilePath = first.Path
+				}
+			}
+		}
+		out = append(out, jsonFinding{Finding: f, Matches: jms, EarliestLocations: earliest})
 	}
 
 	encoder := json.NewEncoder(cmd.OutOrStdout())

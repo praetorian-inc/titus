@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -126,11 +127,14 @@ func repositoryForms(o types.Occurrence) []string {
 
 // occurrenceForms returns the comparable repository forms of o, derived from
 // stored fields only: the displayed repository, the repository without its
-// recorded host, and the absolute folder.
+// recorded host, the scan folder, and the local repository top.
 func occurrenceForms(o types.Occurrence) []string {
 	forms := repositoryForms(o)
 	if folder := absoluteFolder(o); folder != "" {
 		forms = append(forms, folder)
+	}
+	if o.LocalRepoRoot != "" && !slices.Contains(forms, o.LocalRepoRoot) {
+		forms = append(forms, o.LocalRepoRoot)
 	}
 	return forms
 }

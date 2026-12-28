@@ -7,6 +7,7 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/praetorian-inc/titus/pkg/commitlink"
+	"github.com/praetorian-inc/titus/pkg/repoid"
 	"github.com/praetorian-inc/titus/pkg/sarif"
 	"github.com/praetorian-inc/titus/pkg/store"
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -51,12 +52,13 @@ func matchLocations(s store.Store, m *types.Match) ([]types.Occurrence, error) {
 // blobLocations is every location of a blob plus whether the git history
 // index recorded only some of them.
 type blobLocations struct {
-	occs      []types.Occurrence
-	truncated bool
+	occs           []types.Occurrence
+	truncated      bool
+	truncatedRepos map[string]bool
 }
 
-// loadBlobLocations reads the locations of a match's blob and its truncation
-// flag, which lives on the blob's git provenance rows.
+// Local checkouts can share a provenance row (for example, two scans of
+// "."). Only use that row's truncation flag when no local root was recorded.
 func loadBlobLocations(s store.Store, m *types.Match) (blobLocations, error) {
 	occs, err := matchLocations(s, m)
 	if err != nil {
@@ -66,7 +68,29 @@ func loadBlobLocations(s store.Store, m *types.Match) (blobLocations, error) {
 	if err != nil {
 		return blobLocations{}, fmt.Errorf("reading provenance of blob %s: %w", m.BlobID.Hex(), err)
 	}
-	return blobLocations{occs: occs, truncated: types.LocationsTruncated(provs)}, nil
+	var byName map[string]bool
+	for _, p := range provs {
+		if g, ok := p.(types.GitProvenance); ok && g.LocationsTruncated {
+			if byName == nil {
+				byName = make(map[string]bool)
+			}
+			byName[repoid.RedactUserinfo(g.RepoPath)] = true
+		}
+	}
+	locs := blobLocations{occs: occs, truncated: len(occs) == 0 && len(byName) != 0}
+	for _, o := range occs {
+		if o.Kind != "git" {
+			continue
+		}
+		if o.LocationsTruncated || (o.LocalRepoRoot == "" && byName[repoid.RedactUserinfo(o.Repository)]) {
+			if locs.truncatedRepos == nil {
+				locs.truncatedRepos = make(map[string]bool)
+			}
+			locs.truncatedRepos[introductionRepository(o)] = true
+			locs.truncated = true
+		}
+	}
+	return locs, nil
 }
 
 // toJSONLocations converts occurrences to JSON locations, each carrying the
