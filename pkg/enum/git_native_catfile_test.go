@@ -16,6 +16,42 @@ import (
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
+func TestCollectBlobEntriesFilterCompatibility(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake git is a POSIX shell script")
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case " $* " in
+  *" --filter=object:type=blob "*)
+    echo "$TITUS_FILTER_ERROR" >&2
+    exit 128 ;;
+  *" --missing=print "*)
+    if [ -n "$TITUS_WALK_ERROR" ]; then
+      echo "$TITUS_WALK_ERROR" >&2
+      exit 128
+    fi ;;
+  *) exit 2 ;;
+esac
+echo '1111111111111111111111111111111111111111 file.txt'
+echo '?2222222222222222222222222222222222222222'
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	e := nativeEnum(t.TempDir())
+	t.Setenv("TITUS_FILTER_ERROR", "fatal: invalid filter-spec 'object:type=blob'")
+	rl, err := e.collectBlobEntries(t.Context())
+	if err != nil || len(rl.blobs) != 1 || rl.blobs[0].path != "file.txt" || rl.missing != 1 {
+		t.Fatalf("legacy fallback: blobs=%v missing=%d err=%v", rl.blobs, rl.missing, err)
+	}
+	t.Setenv("TITUS_WALK_ERROR", "fatal: bad object HEAD")
+	if _, err := e.collectBlobEntries(t.Context()); err == nil || !strings.Contains(err.Error(), "bad object HEAD") {
+		t.Fatalf("traversal failure was masked: %v", err)
+	}
+}
+
 // fakeCatFile puts a "git" on PATH that prints out (with printf %b escapes)
 // and then floods stdout forever, ignoring stdin. A caller that closes stdin
 // and waits without draining or killing it hangs (M1).

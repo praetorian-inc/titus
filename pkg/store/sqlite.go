@@ -106,14 +106,25 @@ func (s *SQLiteStore) AddMatch(m *types.Match) error {
 		endColumn = sql.NullInt64{Int64: int64(m.Location.Source.End.Column), Valid: true}
 	}
 
-	// finding_id is null for now
-	var findingID sql.NullInt64
+	var namedGroups sql.NullString
+	if m.NamedGroups != nil {
+		data, err := json.Marshal(m.NamedGroups)
+		if err != nil {
+			return fmt.Errorf("serializing named groups: %w", err)
+		}
+		namedGroups = sql.NullString{String: string(data), Valid: true}
+	}
 
-	_, err = s.e.Exec(`INSERT OR IGNORE INTO matches (blob_id, rule_id, structural_id, offset_start, offset_end, snippet_before, snippet_matching, snippet_after, groups_json, validation_status, validation_confidence, validation_message, validation_timestamp, finding_id, start_line, start_column, end_line, end_column) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = s.e.Exec(`INSERT OR IGNORE INTO matches (
+		blob_id, rule_id, structural_id, offset_start, offset_end,
+		snippet_before, snippet_matching, snippet_after, groups_json,
+		validation_status, validation_confidence, validation_message, validation_timestamp,
+		finding_structural_id, named_groups_json, start_line, start_column, end_line, end_column
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.BlobID.Hex(), m.RuleID, m.StructuralID, m.Location.Offset.Start, m.Location.Offset.End,
 		m.Snippet.Before, m.Snippet.Matching, m.Snippet.After, groupsJSON,
 		validationStatus, validationConfidence, validationMessage, validationTimestamp,
-		findingID, startLine, startColumn, endLine, endColumn)
+		m.FindingID, namedGroups, startLine, startColumn, endLine, endColumn)
 	return err
 }
 
@@ -128,8 +139,14 @@ func (s *SQLiteStore) HasMatches(blobID types.BlobID) (bool, error) {
 	return err == nil, err
 }
 
+const selectMatches = `SELECT m.blob_id, m.rule_id, r.name, m.structural_id, m.offset_start, m.offset_end,
+	m.snippet_before, m.snippet_matching, m.snippet_after, m.groups_json,
+	m.validation_status, m.validation_confidence, m.validation_message, m.validation_timestamp,
+	m.finding_structural_id, m.named_groups_json, m.start_line, m.start_column, m.end_line, m.end_column
+	FROM matches m JOIN rules r ON m.rule_id = r.id`
+
 func (s *SQLiteStore) GetMatches(blobID types.BlobID) ([]*types.Match, error) {
-	rows, err := s.e.Query(`SELECT m.blob_id, m.rule_id, r.name, m.structural_id, m.offset_start, m.offset_end, m.snippet_before, m.snippet_matching, m.snippet_after, m.groups_json, m.validation_status, m.validation_confidence, m.validation_message, m.validation_timestamp, m.finding_id, m.start_line, m.start_column, m.end_line, m.end_column FROM matches m JOIN rules r ON m.rule_id = r.id WHERE m.blob_id = ?`, blobID.Hex())
+	rows, err := s.e.Query(selectMatches+" WHERE m.blob_id = ?", blobID.Hex())
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +155,7 @@ func (s *SQLiteStore) GetMatches(blobID types.BlobID) ([]*types.Match, error) {
 }
 
 func (s *SQLiteStore) GetAllMatches() ([]*types.Match, error) {
-	rows, err := s.e.Query(`SELECT m.blob_id, m.rule_id, r.name, m.structural_id, m.offset_start, m.offset_end, m.snippet_before, m.snippet_matching, m.snippet_after, m.groups_json, m.validation_status, m.validation_confidence, m.validation_message, m.validation_timestamp, m.finding_id, m.start_line, m.start_column, m.end_line, m.end_column FROM matches m JOIN rules r ON m.rule_id = r.id`)
+	rows, err := s.e.Query(selectMatches)
 	if err != nil {
 		return nil, err
 	}
@@ -433,15 +450,21 @@ func (s *SQLiteStore) getAllProvenanceLegacy(blobID types.BlobID) ([]types.Prove
 	return result, rows.Err()
 }
 
-// insertBlobLocation keeps an existing row unchanged except that an empty host
-// is filled by a non-empty one; a recorded host is never overwritten.
+// Rescans can fill missing identity metadata. Never erase a recorded root,
+// host or truncation warning, including on rows upgraded from older stores.
 const insertBlobLocation = `INSERT INTO blob_locations
-	(blob_id, kind, repository, path, absolute_path, commit_hash, commit_ts, working_tree, host)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	(blob_id, kind, repository, path, absolute_path, commit_hash, commit_ts, working_tree, host, local_repo_root, locations_truncated)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(blob_id, kind, repository, path, absolute_path, commit_hash, working_tree)
-	DO UPDATE SET host = excluded.host WHERE blob_locations.host = '' AND excluded.host <> ''`
+	DO UPDATE SET
+		host = CASE WHEN blob_locations.host = '' THEN excluded.host ELSE blob_locations.host END,
+		local_repo_root = CASE WHEN blob_locations.local_repo_root = '' THEN excluded.local_repo_root ELSE blob_locations.local_repo_root END,
+		locations_truncated = MAX(blob_locations.locations_truncated, excluded.locations_truncated)
+	WHERE (blob_locations.host = '' AND excluded.host <> '')
+	   OR (blob_locations.local_repo_root = '' AND excluded.local_repo_root <> '')
+	   OR excluded.locations_truncated > blob_locations.locations_truncated`
 
-const selectBlobLocations = `SELECT kind, repository, path, absolute_path, commit_hash, commit_ts, working_tree, host
+const selectBlobLocations = `SELECT kind, repository, path, absolute_path, commit_hash, commit_ts, working_tree, host, local_repo_root, locations_truncated
 	FROM blob_locations WHERE blob_id = ?
 	ORDER BY blob_id, repository, path, commit_hash, absolute_path, working_tree`
 
@@ -482,7 +505,8 @@ func (s *SQLiteStore) insertOccurrences(blobID types.BlobID, occs []types.Occurr
 		if o.WorkingTree {
 			workingTree = 1
 		}
-		if _, err := stmt.Exec(blob, o.Kind, o.Repository, o.Path, o.AbsolutePath, o.Commit, commitTS, workingTree, o.Host); err != nil {
+		if _, err := stmt.Exec(blob, o.Kind, o.Repository, o.Path, o.AbsolutePath, o.Commit, commitTS, workingTree, o.Host,
+			o.LocalRepoRoot, o.LocationsTruncated); err != nil {
 			return fmt.Errorf("storing location: %w", err)
 		}
 	}
@@ -511,7 +535,8 @@ func (s *SQLiteStore) getLocations(blobID types.BlobID) ([]types.Occurrence, err
 	for rows.Next() {
 		o := types.Occurrence{HostRecorded: true}
 		var commitTS, workingTree int64
-		if err := rows.Scan(&o.Kind, &o.Repository, &o.Path, &o.AbsolutePath, &o.Commit, &commitTS, &workingTree, &o.Host); err != nil {
+		if err := rows.Scan(&o.Kind, &o.Repository, &o.Path, &o.AbsolutePath, &o.Commit, &commitTS, &workingTree, &o.Host,
+			&o.LocalRepoRoot, &o.LocationsTruncated); err != nil {
 			return nil, err
 		}
 		if commitTS != 0 {
@@ -673,11 +698,12 @@ func scanMatches(rows *sql.Rows) ([]*types.Match, error) {
 		var snippetBefore, snippetMatching, snippetAfter []byte
 		var validationStatus, validationMessage, validationTimestamp sql.NullString
 		var validationConfidence sql.NullFloat64
-		var findingID, startLine, startColumn, endLine, endColumn sql.NullInt64
+		var findingID, namedGroups sql.NullString
+		var startLine, startColumn, endLine, endColumn sql.NullInt64
 		err := rows.Scan(&blobIDHex, &m.RuleID, &m.RuleName, &m.StructuralID, &m.Location.Offset.Start, &m.Location.Offset.End,
 			&snippetBefore, &snippetMatching, &snippetAfter, &groupsJSON,
 			&validationStatus, &validationConfidence, &validationMessage, &validationTimestamp,
-			&findingID, &startLine, &startColumn, &endLine, &endColumn)
+			&findingID, &namedGroups, &startLine, &startColumn, &endLine, &endColumn)
 		if err != nil {
 			return nil, err
 		}
@@ -685,6 +711,12 @@ func scanMatches(rows *sql.Rows) ([]*types.Match, error) {
 		m.Snippet = types.Snippet{Before: snippetBefore, Matching: snippetMatching, After: snippetAfter}
 		if groupsJSON.Valid {
 			m.Groups, _ = deserializeGroups(groupsJSON.String)
+		}
+		m.FindingID = findingID.String
+		if namedGroups.Valid {
+			if err := json.Unmarshal([]byte(namedGroups.String), &m.NamedGroups); err != nil {
+				return nil, fmt.Errorf("decoding named groups for match %s: %w", m.StructuralID, err)
+			}
 		}
 		if validationStatus.Valid {
 			m.ValidationResult = &types.ValidationResult{

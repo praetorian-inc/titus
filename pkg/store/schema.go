@@ -114,6 +114,8 @@ func createMatchesTable(db *sql.DB) error {
 			validation_message TEXT,
 			validation_timestamp TEXT,
 			finding_id INTEGER,
+			finding_structural_id TEXT,
+			named_groups_json TEXT,
 			start_line INTEGER,
 			start_column INTEGER,
 			end_line INTEGER,
@@ -122,6 +124,14 @@ func createMatchesTable(db *sql.DB) error {
 	`)
 	if err != nil {
 		return err
+	}
+	// Keep the legacy integer finding_id distinct from Titus's content ID.
+	// Existing rows have no recorded capture names or content ID.
+	for _, col := range []string{"finding_structural_id", "named_groups_json"} {
+		_, err := db.Exec("ALTER TABLE matches ADD COLUMN " + col + " TEXT")
+		if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("adding matches.%s: %w", col, err)
+		}
 	}
 	// GetMatches looks matches up by blob_id once per already-stored blob
 	// on an --incremental rescan, so it must not scan the whole table.
@@ -278,6 +288,16 @@ func createBlobLocationsTable(db *sql.DB) error {
 	}
 	if err := addBlobLocationsHostColumn(db); err != nil {
 		return err
+	}
+	// Older locations retain the empty root and use provenance for truncation.
+	for _, column := range []string{
+		"local_repo_root TEXT NOT NULL DEFAULT ''",
+		"locations_truncated INTEGER NOT NULL DEFAULT 0",
+	} {
+		_, err := db.Exec("ALTER TABLE blob_locations ADD COLUMN " + column)
+		if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
+			return fmt.Errorf("adding blob location metadata: %w", err)
+		}
 	}
 	_, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_blob_locations_blob_id ON blob_locations(blob_id)`)
 	return err

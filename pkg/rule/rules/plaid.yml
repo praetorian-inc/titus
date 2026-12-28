@@ -54,10 +54,8 @@ rules:
     pattern_requirements:
       min_digits: 2
       min_lowercase: 6
-      ignore_if_contains:
-        - changeme
-        - example
-        - test
+      # Reject placeholder prefixes, not coincidental words inside a key.
+      ignore_if_matches: '(?i)(?:changeme|example|test)[a-z0-9]*'
     examples:
       - 'plaid_secret_key="wuxd6sw7ma4lv10xremyhz7ulf9owc"'
     references:
@@ -115,10 +113,7 @@ rules:
     pattern_requirements:
       min_digits: 2
       min_lowercase: 6
-      ignore_if_contains:
-        - changeme
-        - example
-        - test
+      ignore_if_matches: '(?i)(?:changeme|example|test)[a-z0-9]*'
     examples:
       - 'PLAID_SECRET="wuxd6sw7ma4lv10xremyhz7ulf9owc"'
     references:

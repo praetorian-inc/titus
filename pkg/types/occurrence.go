@@ -27,6 +27,12 @@ type Occurrence struct {
 	WorkingTree  bool
 	HostRecorded bool   // false only for legacy git rows
 	Host         string // git only: GitProvenance.Host copied verbatim; "" when none was resolved; never printed
+
+	// LocalRepoRoot identifies the checkout even when Path is relative to
+	// a subdirectory or absent. Truncation belongs to this repository's
+	// copy of the blob, not every checkout scanned under the same name.
+	LocalRepoRoot      string `json:"-"`
+	LocationsTruncated bool   `json:"-"`
 }
 
 // SourceRecord is one distinct recorded source, for the source inventory.
@@ -78,15 +84,21 @@ func gitOccurrences(g GitProvenance) []Occurrence {
 	if len(locs) == 0 {
 		locs = []GitLocation{{Path: g.BlobPath, Commit: g.Commit}}
 	}
+	var localRoot string
+	if !g.RemoteIdentity && g.RepoRoot != "" {
+		localRoot = filepath.ToSlash(filepath.Clean(cmp.Or(g.RepoTop, g.RepoRoot)))
+	}
 	out := make([]Occurrence, 0, len(locs))
 	for _, l := range locs {
 		o := Occurrence{
-			Kind:         g.Kind(),
-			Repository:   g.RepoPath,
-			Host:         g.Host,
-			Path:         l.Path,
-			WorkingTree:  l.WorkingTree,
-			HostRecorded: true,
+			Kind:               g.Kind(),
+			Repository:         g.RepoPath,
+			Host:               g.Host,
+			Path:               l.Path,
+			WorkingTree:        l.WorkingTree,
+			HostRecorded:       true,
+			LocalRepoRoot:      localRoot,
+			LocationsTruncated: g.LocationsTruncated,
 		}
 		if l.Commit != nil {
 			o.Commit = l.Commit.CommitID
@@ -190,17 +202,17 @@ func coverKeyOf(o Occurrence) coverKey {
 	}
 }
 
-type repoPath struct{ repository, path string }
+type repoPath struct{ repository, localRoot, path string }
 
 func dropCommitlessDuplicates(occs []Occurrence) []Occurrence {
 	committed := make(map[repoPath]bool)
 	for _, o := range occs {
 		if o.Kind == "git" && o.Commit != "" {
-			committed[repoPath{o.Repository, o.Path}] = true
+			committed[repoPath{o.Repository, o.LocalRepoRoot, o.Path}] = true
 		}
 	}
 	return slices.DeleteFunc(occs, func(o Occurrence) bool {
-		return o.Kind == "git" && o.Commit == "" && !o.WorkingTree && committed[repoPath{o.Repository, o.Path}]
+		return o.Kind == "git" && o.Commit == "" && !o.WorkingTree && committed[repoPath{o.Repository, o.LocalRepoRoot, o.Path}]
 	})
 }
 

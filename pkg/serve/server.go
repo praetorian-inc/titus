@@ -127,6 +127,16 @@ func (s *Server) sendReady() {
 	})
 }
 
+// Encode the result with its envelope in one pass. Response.Data stays a
+// RawMessage for readers, without marshaling and revalidating it on writes.
+func (s *Server) sendScanResult(kind string, result any) {
+	_ = s.encoder.Encode(struct {
+		Success bool   `json:"success"`
+		Type    string `json:"type"`
+		Data    any    `json:"data"`
+	}{Success: true, Type: kind, Data: result})
+}
+
 func (s *Server) handleScan(payload json.RawMessage) {
 	var p ScanPayload
 	if err := json.Unmarshal(payload, &p); err != nil {
@@ -141,13 +151,7 @@ func (s *Server) handleScan(payload json.RawMessage) {
 	}
 
 	types.PopulateSourcePositions([]byte(p.Content), result.Matches)
-
-	data, _ := json.Marshal(result)
-	_ = s.encoder.Encode(Response{
-		Success: true,
-		Type:    "scan",
-		Data:    data,
-	})
+	s.sendScanResult("scan", result)
 }
 
 func (s *Server) handleScanBatch(payload json.RawMessage) {
@@ -166,13 +170,7 @@ func (s *Server) handleScanBatch(payload json.RawMessage) {
 	for i, scanResult := range result.Results {
 		types.PopulateSourcePositions([]byte(p.Items[i].Content), scanResult.Matches)
 	}
-
-	data, _ := json.Marshal(result)
-	_ = s.encoder.Encode(Response{
-		Success: true,
-		Type:    "scan_batch",
-		Data:    data,
-	})
+	s.sendScanResult("scan_batch", result)
 }
 
 func (s *Server) handleValidate(ctx context.Context, payload json.RawMessage) {

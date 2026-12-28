@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"os"
@@ -230,6 +231,19 @@ func convertYAMLRule(yr yamlRule) (*types.Rule, error) {
 			IgnoreIfContains: yr.PatternRequirements.IgnoreIfContains,
 			IgnoreIfEquals:   yr.PatternRequirements.IgnoreIfEquals,
 			Luhn:             yr.PatternRequirements.Luhn,
+		}
+		if pattern := yr.PatternRequirements.IgnoreIfMatches; pattern != "" {
+			re := new(types.CapturePattern)
+			if err := re.UnmarshalText([]byte(pattern)); err != nil {
+				return nil, fmt.Errorf("rule %s: invalid ignore_if_matches: %w", yr.ID, err)
+			}
+			r.PatternRequirements.IgnoreIfMatches = re
+		}
+		if digest := yr.PatternRequirements.IgnorePEMSHA256; digest != "" {
+			if _, err := hex.DecodeString(digest); len(digest) != 64 || err != nil {
+				return nil, fmt.Errorf("rule %s: ignore_if_pem_sha256 must be a 64-digit hex digest", yr.ID)
+			}
+			r.PatternRequirements.IgnorePEMSHA256 = strings.ToLower(digest)
 		}
 	}
 	r.StructuralID = r.ComputeStructuralID()

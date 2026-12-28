@@ -390,7 +390,7 @@ func runSummary(cmd *cobra.Command, args []string) error {
 	}
 	notices := selectionNotices(sel, unselectedHNR, len(findings))
 
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 	summary := aggregateSummary(findings, matchesByFinding, ruleMap)
 
 	colorEnabled := resolveColor()
@@ -437,7 +437,7 @@ func filterRejected(s store.Store, findings []*types.Finding, matches []*types.M
 	}
 
 	// Collect structural IDs of matches that belong to rejected findings
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 	rejectedMatchIDs := make(map[string]bool)
 	for fID := range rejectedFindingIDs {
 		for _, m := range matchesByFinding[fID] {
@@ -460,44 +460,6 @@ func filterRejected(s store.Store, findings []*types.Finding, matches []*types.M
 	}
 
 	return filteredFindings, filteredMatches, nil
-}
-
-// buildFindingMatchMap groups matches by finding ID using content-based computation.
-// It uses structural ID matching with a fallback to RuleID + Groups matching.
-//
-// Mirrored by pkg/explore.groupMatchesByFinding; keep the two in sync.
-// (cmd/titus is package main and cannot be imported, so the logic is duplicated.)
-func buildFindingMatchMap(findings []*types.Finding, matches []*types.Match, ruleMap map[string]*types.Rule) map[string][]*types.Match {
-	matchesByFinding := make(map[string][]*types.Match)
-	for _, m := range matches {
-		r, ok := ruleMap[m.RuleID]
-		if ok {
-			findingID := types.ComputeFindingID(r.StructuralID, m.Groups)
-			matchesByFinding[findingID] = append(matchesByFinding[findingID], m)
-		}
-	}
-
-	// Fallback for rules not in builtin rules
-	for _, f := range findings {
-		if _, exists := matchesByFinding[f.ID]; !exists {
-			for _, m := range matches {
-				if m.RuleID == f.RuleID && len(m.Groups) == len(f.Groups) {
-					groupsMatch := true
-					for i := range m.Groups {
-						if string(m.Groups[i]) != string(f.Groups[i]) {
-							groupsMatch = false
-							break
-						}
-					}
-					if groupsMatch {
-						matchesByFinding[f.ID] = append(matchesByFinding[f.ID], m)
-					}
-				}
-			}
-		}
-	}
-
-	return matchesByFinding
 }
 
 // formatSnippet combines before/matching/after and truncates to maxLen chars,
@@ -706,9 +668,8 @@ func outputReportSARIF(cmd *cobra.Command, s store.Store, findings []*types.Find
 // jsonMatch is a shadow type for types.Match that adds file_path and
 // locations to the JSON output without modifying the shared types.Match
 // struct. Embedding *types.Match exposes all existing fields; the outer fields
-// take precedence over any same-named field on the embedded struct. file_path
-// is the first location's path (kept for existing consumers); locations lists
-// every location and is never null.
+// take precedence over any same-named field on the embedded struct.
+// file_path defaults to the first path; locations always retains every row.
 type jsonMatch struct {
 	*types.Match
 	FilePath  string         `json:"file_path"`
@@ -724,12 +685,13 @@ type jsonMatch struct {
 // the output will contain two "Matches" keys.
 type jsonFinding struct {
 	*types.Finding
-	Matches []jsonMatch `json:"Matches"`
+	Matches           []jsonMatch                  `json:"Matches"`
+	EarliestLocations map[string]*jsonIntroduction `json:"earliest_locations"`
 }
 
 func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Finding, matches []*types.Match, ruleMap map[string]*types.Rule) error {
 	// Group matches by finding ID using content-based computation.
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 
 	// Cache location lookups per blob to avoid redundant store queries.
 	locationCache := make(map[types.BlobID]blobLocations)
@@ -740,6 +702,8 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 	for _, f := range findings {
 		ms := matchesByFinding[f.ID]
 		jms := make([]jsonMatch, 0, len(ms))
+		var earliest map[string]*jsonIntroduction
+		var legacyWorktrees []types.Occurrence
 		for _, m := range ms {
 			locs, ok := locationCache[m.BlobID]
 			if !ok {
@@ -753,6 +717,20 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 			if len(locs.occs) > 0 {
 				filePath = locs.occs[0].Path
 			}
+			for _, o := range locs.occs {
+				if o.Kind != "git" {
+					continue
+				}
+				if earliest == nil {
+					earliest = make(map[string]*jsonIntroduction)
+				}
+				if o.WorkingTree && o.LocalRepoRoot == "" && o.Host == "" && o.AbsolutePath != "" {
+					legacyWorktrees = append(legacyWorktrees, o)
+					continue
+				}
+				repo := introductionRepository(o)
+				recordIntroduction(earliest, repo, o, locs.truncatedRepos[repo], m.Location.Source.Start, len(jms))
+			}
 			jms = append(jms, jsonMatch{
 				Match:              m,
 				FilePath:           filePath,
@@ -760,7 +738,19 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 				LocationsTruncated: locs.truncated,
 			})
 		}
-		out = append(out, jsonFinding{Finding: f, Matches: jms})
+		if len(legacyWorktrees) != 0 {
+			resolveLegacyWorktrees(earliest, legacyWorktrees, ms, locationCache)
+		}
+		// Only redirect the legacy path on the match that owns the primary.
+		// A finding spanning repositories has no single primary path.
+		if len(earliest) == 1 {
+			for _, first := range earliest {
+				if first != nil {
+					jms[first.match].FilePath = first.Path
+				}
+			}
+		}
+		out = append(out, jsonFinding{Finding: f, Matches: jms, EarliestLocations: earliest})
 	}
 
 	encoder := json.NewEncoder(cmd.OutOrStdout())
@@ -783,7 +773,7 @@ func outputReportHuman(cmd *cobra.Command, s store.Store, findings []*types.Find
 	st := newStyles(resolveColor())
 
 	// Build content-based finding-to-match map
-	matchesByFinding := buildFindingMatchMap(findings, matches, ruleMap)
+	matchesByFinding := types.GroupMatchesByFinding(findings, matches, ruleMap)
 
 	// Cache location lookups per blob to avoid redundant store queries.
 	locationCache := make(map[types.BlobID]blobLocations)

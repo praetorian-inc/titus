@@ -7,6 +7,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGroupMatchesByFindingFallback(t *testing.T) {
+	groups := [][]byte{[]byte("a\x00b"), nil}
+	f := &Finding{ID: "old", RuleID: "custom", Groups: groups}
+	first := &Match{RuleID: f.RuleID, Groups: groups, StructuralID: "first"}
+	last := &Match{RuleID: f.RuleID, Groups: [][]byte{groups[0], {}}, StructuralID: "last"}
+	matches := []*Match{
+		first,
+		{RuleID: "other", Groups: groups},
+		{RuleID: f.RuleID, Groups: [][]byte{[]byte("a"), []byte("b\x00")}},
+		{RuleID: f.RuleID, Groups: groups[:1]},
+		last,
+	}
+	rules := map[string]*Rule{f.RuleID: {StructuralID: "changed"}}
+	got := GroupMatchesByFinding([]*Finding{f}, matches, rules)
+	require.Equal(t, []*Match{first, last}, got[f.ID])
+}
+
 func TestComputeFindingID(t *testing.T) {
 	ruleStructuralID := "rule_abc123"
 	groups := [][]byte{
