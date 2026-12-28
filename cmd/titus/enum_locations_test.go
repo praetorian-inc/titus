@@ -79,6 +79,19 @@ func TestEnumHuman_PrintsEveryLocation(t *testing.T) {
 	assert.NotContains(t, out, "locations truncated", "filesystem blobs are never truncated")
 }
 
+func TestEnumHuman_RetriedMatchesKeepLocations(t *testing.T) {
+	useRetryingMatcher(t)
+	root := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt"} {
+		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(locTestSecret), 0o600))
+	}
+	out, err := enumHumanForTest(t, root, nil)
+	require.NoError(t, err)
+	assert.Contains(t, out, "1. Rule: "+locTestRuleID)
+	assert.Contains(t, out, "a.txt:")
+	assert.Contains(t, out, "b.txt:")
+}
+
 // TestEnumHuman_TruncationMarkerFollowsTruncatedBlobOnly asserts that the
 // truncation marker is printed exactly once, as the line right after the
 // truncated blob's location list, and never after the untruncated blob.

@@ -17,10 +17,7 @@ import (
 
 const parallelThreshold = 10000 // bytes
 
-const (
-	retryBlacklistThreshold = 3   // timeout count before a rule is blacklisted per scan
-	retryQueueCap           = 500 // max queued retry jobs per scan
-)
+const retryBlacklistThreshold = 3 // timeout count before a rule is blacklisted per scan
 
 // retryJob holds a timed-out (content, blobID, rule) triple that will be
 // replayed single-threaded by DrainTimedOut after the main parallel pass.
@@ -56,13 +53,7 @@ type PortableRegexpMatcher struct {
 	warnf          func(string, ...any)
 	matchTimeout   time.Duration // initial per-match timeout; 500ms by default
 
-	// retryMu protects retryJobs, retryDropped, and (together with blacklistMu)
-	// co-ordinates the cap check. retryJobs is written by parallel workers and
-	// drained single-threaded by DrainTimedOut after the main pass completes.
-	retryMu      sync.Mutex
-	retryJobs    []retryJob
-	retryDropped int                       // count of jobs dropped due to queue cap
-	retryBlobs   map[types.BlobID]struct{} // blobs with a queued job; at most retryQueueCap entries
+	retryQueue
 
 	// blacklistMu protects blacklist, which tracks per-rule timeout counts.
 	blacklistMu sync.Mutex
@@ -354,8 +345,7 @@ func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobI
 //   - On the K-th timeout (count == threshold) the rule is blacklisted and one
 //     warning is emitted; no job is enqueued.
 //   - On counts 1 … K-1, the job is enqueued subject to the queue cap.
-//   - If enqueuing would exceed retryQueueCap, the job is dropped and retryDropped
-//     is incremented.
+//   - If either queue limit would be exceeded, DrainTimedOut reports the drop.
 func (m *PortableRegexpMatcher) enqueueOrBlacklist(j retryJob) {
 	m.blacklistMu.Lock()
 	m.blacklist[j.rule.ID]++
@@ -374,27 +364,7 @@ func (m *PortableRegexpMatcher) enqueueOrBlacklist(j retryJob) {
 		return
 	}
 
-	// count < retryBlacklistThreshold: enqueue subject to cap.
-	m.retryMu.Lock()
-	if len(m.retryJobs) < retryQueueCap {
-		m.retryJobs = append(m.retryJobs, j)
-		if m.retryBlobs == nil {
-			m.retryBlobs = make(map[types.BlobID]struct{})
-		}
-		m.retryBlobs[j.blobID] = struct{}{}
-	} else {
-		m.retryDropped++
-	}
-	m.retryMu.Unlock()
-}
-
-// HasPendingRetry reports whether a retry job for blobID is queued for
-// DrainTimedOut.
-func (m *PortableRegexpMatcher) HasPendingRetry(blobID types.BlobID) bool {
-	m.retryMu.Lock()
-	defer m.retryMu.Unlock()
-	_, ok := m.retryBlobs[blobID]
-	return ok
+	m.enqueue(j)
 }
 
 // DrainTimedOut replays any blobs that timed out during the main parallel scan,
@@ -407,35 +377,7 @@ func (m *PortableRegexpMatcher) HasPendingRetry(blobID types.BlobID) bool {
 // Near-zero cost when no timeouts occurred; overhead is proportional to actual
 // timeout count.
 func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
-	m.retryMu.Lock()
-	jobs := m.retryJobs
-	m.retryJobs = nil
-	m.retryBlobs = nil
-	dropped := m.retryDropped
-	m.retryMu.Unlock()
-
-	if dropped > 0 {
-		if m.warnf != nil {
-			m.warnf("[warn] retry queue cap (%d) reached; %d (blob, rule) pairs were not retried\n",
-				retryQueueCap, dropped)
-		}
-	}
-
-	if len(jobs) == 0 {
-		return nil, nil
-	}
-
-	// Deduplicate: keep only one retry job per (blobID, rule.ID) pair.
-	seen := make(map[string]struct{})
-	deduped := jobs[:0]
-	for _, j := range jobs {
-		key := j.blobID.Hex() + "\x00" + j.rule.ID
-		if _, ok := seen[key]; !ok {
-			seen[key] = struct{}{}
-			deduped = append(deduped, j)
-		}
-	}
-	jobs = deduped
+	jobs := m.take(m.warnf)
 
 	retryTimeout := 10 * m.matchTimeout
 	if retryTimeout > 30*time.Second {
@@ -443,7 +385,8 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 	}
 
 	var all []*types.Match
-	for _, j := range jobs {
+	for i, j := range jobs {
+		jobs[i].content = nil
 		re := m.regexCache[j.rule.Pattern]
 		if re == nil {
 			continue

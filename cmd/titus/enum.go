@@ -67,9 +67,12 @@ func runEnumScan(cmd *cobra.Command, enumerator enum.Enumerator, service string)
 		ruleMap[r.ID] = r
 	}
 
-	m, err := matcher.New(matcher.Config{
+	m, err := newMatcher(matcher.Config{
 		Rules:        rules,
 		ContextLines: 3,
+		WarnFunc: func(format string, args ...any) {
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), format, args...)
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("creating matcher: %w", err)
@@ -92,41 +95,7 @@ func runEnumScan(cmd *cobra.Command, enumerator enum.Enumerator, service string)
 
 	matchCount := 0
 	findingCount := 0
-	// Enumerators may invoke the callback concurrently (the filesystem
-	// enumerator runs NumCPU readers). Matching runs unlocked; mu serializes
-	// the store writes, the finding exists/add decision, and the counters.
-	var mu sync.Mutex
-
-	err = enumerator.Enumerate(cmd.Context(), func(content []byte, blobID types.BlobID, prov types.Provenance) error {
-		matches, err := m.MatchWithBlobID(content, blobID)
-		if err != nil {
-			return fmt.Errorf("matching content: %w", err)
-		}
-
-		for _, match := range matches {
-			startLine, startCol := types.ComputeLineColumn(content, int(match.Location.Offset.Start))
-			endLine, endCol := types.ComputeLineColumn(content, int(match.Location.Offset.End))
-			match.Location.Source.Start.Line = startLine
-			match.Location.Source.Start.Column = startCol
-			match.Location.Source.End.Line = endLine
-			match.Location.Source.End.Column = endCol
-		}
-
-		mu.Lock()
-		defer mu.Unlock()
-
-		if err := s.AddBlob(blobID, int64(len(content))); err != nil {
-			return fmt.Errorf("storing blob: %w", err)
-		}
-
-		if err := s.AddProvenance(blobID, prov); err != nil {
-			return fmt.Errorf("storing provenance: %w", err)
-		}
-
-		if err := storeLocations(s, blobID, prov, len(matches) > 0); err != nil {
-			return err
-		}
-
+	storeMatches := func(matches []*types.Match) error {
 		for _, match := range matches {
 			matchCount++
 
@@ -158,10 +127,54 @@ func runEnumScan(cmd *cobra.Command, enumerator enum.Enumerator, service string)
 		}
 
 		return nil
+	}
+
+	// Enumerators may invoke the callback concurrently (the filesystem
+	// enumerator runs NumCPU readers). Matching runs unlocked; mu serializes
+	// the store writes, the finding exists/add decision, and the counters.
+	var mu sync.Mutex
+
+	err = enumerator.Enumerate(cmd.Context(), func(content []byte, blobID types.BlobID, prov types.Provenance) error {
+		matches, err := m.MatchWithBlobID(content, blobID)
+		if err != nil {
+			return fmt.Errorf("matching content: %w", err)
+		}
+
+		for _, match := range matches {
+			startLine, startCol := types.ComputeLineColumn(content, int(match.Location.Offset.Start))
+			endLine, endCol := types.ComputeLineColumn(content, int(match.Location.Offset.End))
+			match.Location.Source.Start.Line = startLine
+			match.Location.Source.Start.Column = startCol
+			match.Location.Source.End.Line = endLine
+			match.Location.Source.End.Column = endCol
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+
+		if err := s.AddBlob(blobID, int64(len(content))); err != nil {
+			return fmt.Errorf("storing blob: %w", err)
+		}
+
+		if err := s.AddProvenance(blobID, prov); err != nil {
+			return fmt.Errorf("storing provenance: %w", err)
+		}
+
+		if err := storeLocations(s, blobID, prov, len(matches) > 0 || matcher.HasPendingRetry(m, blobID)); err != nil {
+			return err
+		}
+		return storeMatches(matches)
 	})
 
 	if err != nil {
 		return fmt.Errorf("scanning %s: %w", service, err)
+	}
+	retried, err := m.DrainTimedOut()
+	if err != nil {
+		return fmt.Errorf("draining timed-out matches: %w", err)
+	}
+	if err := storeMatches(retried); err != nil {
+		return err
 	}
 
 	// JSON branch runs BEFORE human summary lines so --format json gives clean stdout.

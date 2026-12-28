@@ -55,6 +55,33 @@ func TestPortableRegexp_DroppedJobIsNotPending(t *testing.T) {
 	assert.Empty(t, m.retryBlobs)
 }
 
+func TestRetryByteBudgetAndBufferOwnership(t *testing.T) {
+	var warnings int
+	m, err := NewPortableRegexp([]*types.Rule{retryPendingRule}, 0, func(string, ...any) { warnings++ })
+	require.NoError(t, err)
+	input := []byte("SECRET_KEY=ABCDEFGHIJ1234567890")
+	id := types.ComputeBlobID(input)
+	// Leave exactly enough space for the first input without allocating 256 MiB.
+	m.retryBytes = retryByteCap - len(input)
+	m.enqueue(retryJob{content: input, blobID: id, rule: retryPendingRule})
+	clear(input)
+	other := types.ComputeBlobID(input)
+	m.enqueue(retryJob{content: input, blobID: other, rule: retryPendingRule})
+	require.True(t, m.HasPendingRetry(id))
+	require.False(t, m.HasPendingRetry(other))
+	matches, err := m.DrainTimedOut()
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	assert.Equal(t, "SECRET_KEY=ABCDEFGHIJ1234567890", string(matches[0].Snippet.Matching))
+	require.Equal(t, 1, warnings)
+
+	m.enqueue(retryJob{content: input, blobID: other, rule: retryPendingRule})
+	require.True(t, m.HasPendingRetry(other))
+	_, err = m.DrainTimedOut()
+	require.NoError(t, err)
+	assert.Equal(t, 1, warnings, "previous drops must not be reported again")
+}
+
 // noRetryMatcher is a Matcher that does not implement RetryReporter.
 type noRetryMatcher struct{ Matcher }
 
