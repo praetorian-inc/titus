@@ -479,7 +479,7 @@ func (r *catFileRequests) Read(p []byte) (int, error) {
 // An object cat-file reports missing is counted in rl.missing (V2).
 func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx *blobIndex, id repoIdentity, callback func(content []byte, blobID types.BlobID, prov types.Provenance) error) error {
 	if len(rl.blobs) == 0 {
-		return nil
+		return ctx.Err()
 	}
 	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
@@ -515,8 +515,8 @@ func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx
 	// the size, including the SHA-256 tail, even when a response is missing.
 	var req [64]byte
 	for i, blob := range rl.blobs {
-		if i%1000 == 0 && parent.Err() != nil {
-			return abort(parent.Err())
+		if err := parent.Err(); err != nil {
+			return abort(err)
 		}
 
 		// Read response header: "<hash> <type> <size>\n"
@@ -574,7 +574,9 @@ func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx
 		return fmt.Errorf("git cat-file: %w", err)
 	}
 
-	return nil
+	// With buffered input git can exit successfully before the last
+	// callback cancels the scan. Wait alone cannot report that cancellation.
+	return parent.Err()
 }
 
 // parseCatFileHeader parses a git cat-file --batch header, "<id> <type>
