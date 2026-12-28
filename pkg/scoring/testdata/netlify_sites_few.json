@@ -1,0 +1,20 @@
+[
+  {
+    "id": "site-001",
+    "state": "ready",
+    "name": "my-blog",
+    "url": "https://my-blog.netlify.app",
+    "admin_url": "https://app.netlify.com/sites/my-blog",
+    "deploy_url": "https://my-blog.netlify.app",
+    "account_slug": "personal-account"
+  },
+  {
+    "id": "site-002",
+    "state": "ready",
+    "name": "portfolio",
+    "url": "https://portfolio.netlify.app",
+    "admin_url": "https://app.netlify.com/sites/portfolio",
+    "deploy_url": "https://portfolio.netlify.app",
+    "account_slug": "personal-account"
+  }
+]

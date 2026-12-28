@@ -1,0 +1,32 @@
+[
+  {
+    "id": "acct-personal",
+    "name": "Jane Developer",
+    "slug": "jane-developer",
+    "type": "free",
+    "type_name": "Starter",
+    "capabilities": {
+      "sites": {"included": 500, "used": 2},
+      "collaborators": {"included": 1, "used": 1}
+    },
+    "owner_ids": ["user-001"],
+    "roles_allowed": [],
+    "created_at": "2025-06-01T00:00:00Z",
+    "updated_at": "2026-01-01T00:00:00Z"
+  },
+  {
+    "id": "acct-team",
+    "name": "Acme Corp",
+    "slug": "acme-corp",
+    "type": "pro",
+    "type_name": "Pro",
+    "capabilities": {
+      "sites": {"included": 500, "used": 15},
+      "collaborators": {"included": 3, "used": 3}
+    },
+    "owner_ids": ["user-042"],
+    "roles_allowed": ["Owner", "Developer", "Billing Admin", "Reviewer"],
+    "created_at": "2025-01-01T00:00:00Z",
+    "updated_at": "2026-06-01T00:00:00Z"
+  }
+]
