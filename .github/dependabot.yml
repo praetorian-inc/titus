@@ -32,8 +32,7 @@ updates:
         update-types:
           - "major"
     ignore:
-      # Leaderboard reusables are SHA-pinned to commits allow-listed by an
-      # external OIDC trust policy. Auto-bumping breaks OIDC AssumeRole until
-      # the new SHA is added to the trust list first — roll manually.
+      # leaderboard-metrics now tracks @main (required by OIDC trust);
+      # leaderboard-backfill is still SHA-pinned — roll manually.
       - dependency-name: "praetorian-inc/public-workflows/.github/workflows/leaderboard-metrics.yml"
       - dependency-name: "praetorian-inc/public-workflows/.github/workflows/leaderboard-backfill.yml"
