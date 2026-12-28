@@ -45,13 +45,17 @@ func TestServer_SendsReadyOnStart(t *testing.T) {
 	assert.Equal(t, "ready", resp.Type)
 }
 
+// One character off the AWS documentation placeholder: the generic rule
+// must keep detecting this 40-byte near miss at the same location.
+const scanFixture = "aws_secret_access_key = " + "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEX"
+
 func TestServer_Scan(t *testing.T) {
 	core, err := scanner.NewCore("builtin", nil)
 	require.NoError(t, err)
 	defer core.Close()
 
 	// Input: scan request
-	request := `{"type":"scan","payload":{"content":"prefix\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY","source":"test"}}` + "\n"
+	request := `{"type":"scan","payload":{"content":"prefix\n` + scanFixture + `","source":"test"}}` + "\n"
 	in := strings.NewReader(request)
 	out := &bytes.Buffer{}
 
@@ -116,7 +120,7 @@ func TestServer_ScanBatch(t *testing.T) {
 	require.NoError(t, err)
 	defer core.Close()
 
-	request := `{"type":"scan_batch","payload":{"items":[{"source":"s1","content":"test1"},{"source":"s2","content":"prefix\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}]}}` + "\n"
+	request := `{"type":"scan_batch","payload":{"items":[{"source":"s1","content":"test1"},{"source":"s2","content":"prefix\n` + scanFixture + `"}]}}` + "\n"
 	in := strings.NewReader(request)
 	out := &bytes.Buffer{}
 
@@ -211,7 +215,7 @@ func TestServer_ScanPath(t *testing.T) {
 	defer core.Close()
 
 	dir := t.TempDir()
-	secret := "prefix\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+	secret := "prefix\n" + scanFixture
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.ini"), []byte(secret), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "clean.txt"), []byte("nothing here"), 0644))
 
@@ -309,7 +313,7 @@ func TestServer_ScanGit(t *testing.T) {
 	run("git", "init")
 	run("git", "config", "user.email", "test@test.com")
 	run("git", "config", "user.name", "Test")
-	secret := "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+	secret := scanFixture
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.ini"), []byte(secret), 0644))
 	run("git", "add", ".")
 	run("git", "commit", "-m", "initial")

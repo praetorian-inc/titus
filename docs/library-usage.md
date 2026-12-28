@@ -35,7 +35,6 @@ func main() {
         aws_access_key_id = AKIADEADBEEFDEADBEEF
         output = json
         max_retries = 3
-        aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
     `
 
     matches, err := scanner.ScanString(content)
@@ -49,7 +48,7 @@ func main() {
         fmt.Printf("  - %s (rule: %s) at line %d\n",
             match.RuleName,
             match.RuleID,
-            match.Location.SourceSpan.Start.Line,
+            match.Location.Source.Start.Line,
         )
     }
 }
@@ -114,9 +113,15 @@ if err != nil {
 scanner, err := titus.NewScanner(titus.WithRules(rules))
 ```
 
+To exclude documented placeholders without suppressing lookalikes, list them
+under `pattern_requirements.ignore_if_equals` in the rule YAML. Unlike
+`ignore_if_contains`, this matches the entire secret capture, case-sensitively.
+
 ### Filter Builtin Rules
 
-Use a subset of builtin rules:
+`NewScanner()` skips builtins marked `noisy: true`, including card-number rules.
+Use `titus.NewScanner(titus.WithNoisyRules())` to opt in. `LoadBuiltinRules()`
+returns the complete catalog, and `WithRules` runs exactly the rules you select:
 
 ```go
 rules, err := titus.LoadBuiltinRules()
@@ -399,6 +404,7 @@ scanner, _ := titus.NewScanner(titus.WithRules(cloudRules))
 | Option | Description |
 |--------|-------------|
 | `WithRules(rules)` | Use custom detection rules |
+| `WithNoisyRules()` | Include noisy builtins, which are off by default |
 | `WithContextLines(n)` | Lines of context around matches |
 | `WithValidation()` | Enable secret validation |
 | `WithValidationWorkers(n)` | Concurrent validation workers |

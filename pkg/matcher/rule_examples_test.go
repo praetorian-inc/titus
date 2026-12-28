@@ -38,7 +38,7 @@ type exampleBaseline struct {
 }
 
 // knownExampleFailures is the burn-down list for LAB-6096: rules that cannot
-// detect the examples they document. 19 rules remain of the 533 carrying examples.
+// detect the examples they document.
 //
 // TO FIX A RULE, DELETE ITS LINE HERE. TestRuleExamples_KnownFailuresMatchBaseline
 // fails if a listed rule's failures no longer match exactly, so the list cannot
@@ -65,7 +65,6 @@ var knownExampleFailures = map[string]exampleBaseline{
 	"kingfisher.jira.1":         {regex: nil, filter: []int{0, 1}, total: 2},
 	"kingfisher.privkey.1":      {regex: nil, filter: []int{0}, total: 1},
 	"kingfisher.privkey.2":      {regex: nil, filter: []int{4}, total: 5},
-	"kingfisher.recaptcha.1":    {regex: nil, filter: []int{0, 1, 2}, total: 3},
 	"kingfisher.runway.1":       {regex: nil, filter: []int{0, 1, 2, 3}, total: 4},
 	"kingfisher.scraperapi.1":   {regex: nil, filter: []int{1}, total: 2},
 	"kingfisher.sendbird.2":     {regex: nil, filter: []int{0}, total: 1},
@@ -188,8 +187,7 @@ type negativeExampleBaseline struct {
 }
 
 // knownNegativeExampleFailures is the burn-down list for LAB-7152: rules whose
-// negative examples wrongly produce a match. 38 rules remain of the 164 carrying
-// negative examples.
+// negative examples match at the regex stage or survive the entire pipeline.
 //
 // TO FIX A RULE, DELETE ITS LINE HERE. TestRuleNegativeExamples_KnownFailuresMatchBaseline
 // fails if a listed rule's failures no longer match exactly, so the list cannot
@@ -223,6 +221,7 @@ var knownNegativeExampleFailures = map[string]negativeExampleBaseline{
 	"np.ccn.4":                       {regexOnly: []int{0, 1, 2}, full: nil, total: 3},
 	"np.cypress.1":                   {regexOnly: nil, full: []int{2}, total: 3},
 	"np.delighted.1":                 {regexOnly: []int{2}, full: nil, total: 3},
+	"np.generic.2":                   {regexOnly: []int{1}, full: nil, total: 2}, // exact AWS fixture filtered without changing finding IDs
 	"np.grafana.1":                   {regexOnly: nil, full: []int{0, 1}, total: 2},
 	"np.grafana.2":                   {regexOnly: nil, full: []int{0}, total: 2},
 	"np.grafana.3":                   {regexOnly: nil, full: []int{1}, total: 3},
@@ -330,6 +329,26 @@ const awsDocPlaceholderSecret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 // awsRealSecret is a realistic 40-char secret with no "EXAMPLE" in it, used to
 // pair with key IDs that SHOULD be reported.
 const awsRealSecret = "ded7db27a4558eea9bbf0bf36e0e8521618f366c"
+
+func TestGenericAPIKeyExcludesOnlyExactAWSExample(t *testing.T) {
+	r := loadBuiltinRule(t, "np.generic.2")
+	for _, tc := range []struct {
+		value string
+		want  int
+	}{
+		{awsDocPlaceholderSecret, 0},
+		{"W" + awsDocPlaceholderSecret[1:], 1},
+		{awsDocPlaceholderSecret[:39] + "X", 1},
+		{"prefix" + awsDocPlaceholderSecret, 1},
+		{awsRealSecret, 1},
+	} {
+		for _, format := range []string{"export AWS_SECRET_ACCESS_KEY='%s'", "aws_secret_access_key = %s"} {
+			input := fmt.Sprintf(format, tc.value)
+			_, matches := ruleOutcome(t, r, input)
+			assert.Equal(t, tc.want, matches, "input %q", input)
+		}
+	}
+}
 
 // awsInputFor wraps a bare key ID into an input shaped for the given rule.
 func awsInputFor(ruleID, keyID, secret string) string {
