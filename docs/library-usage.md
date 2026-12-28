@@ -21,7 +21,7 @@ import (
 )
 
 func main() {
-    // Create a scanner with builtin rules (444+ detection patterns)
+    // Create a scanner with the default builtin rules.
     scanner, err := titus.NewScanner()
     if err != nil {
         log.Fatal(err)
@@ -60,18 +60,18 @@ func main() {
 
 ```go
 // Scan a string
-matches, err := scanner.ScanString("api_key=sk_live_1234567890")
+stringMatches, err := scanner.ScanString(content)
 
 // Scan raw bytes
-matches, err := scanner.ScanBytes([]byte(content))
+byteMatches, err := scanner.ScanBytes(data)
 
 // Scan a file
-matches, err := scanner.ScanFile("/path/to/config.json")
+fileMatches, err := scanner.ScanFile("/path/to/config.json")
 ```
 
 ### With Secret Validation
 
-Enable validation to check if detected secrets are still active:
+Enable validation only for authorized inputs. Validators can send credentials to their source APIs:
 
 ```go
 scanner, err := titus.NewScanner(titus.WithValidation())
@@ -91,7 +91,7 @@ for _, match := range matches {
         case titus.StatusValid:
             fmt.Printf("ACTIVE SECRET: %s\n", match.RuleName)
         case titus.StatusInvalid:
-            fmt.Printf("Expired/revoked: %s\n", match.RuleName)
+            fmt.Printf("Credential rejected: %s\n", match.RuleName)
         case titus.StatusUndetermined:
             fmt.Printf("Could not verify: %s\n", match.RuleName)
         }
@@ -153,7 +153,8 @@ scanner, err := titus.NewScanner(
 
 ## Working with Matches
 
-Each `Match` contains detailed information about the detected secret:
+`Location.Offset` is a zero-based, half-open byte range. `Location.Source` uses
+one-based lines and byte columns. Treat snippets and captured values as sensitive.
 
 ```go
 for _, match := range matches {
@@ -163,23 +164,13 @@ for _, match := range matches {
 
     // Location in source
     fmt.Printf("Line: %d, Column: %d\n",
-        match.Location.SourceSpan.Start.Line,
-        match.Location.SourceSpan.Start.Column,
+        match.Location.Source.Start.Line,
+        match.Location.Source.Start.Column,
     )
     fmt.Printf("Byte offset: %d-%d\n",
         match.Location.Offset.Start,
         match.Location.Offset.End,
     )
-
-    // Matched content with context
-    fmt.Printf("Before: %s\n", string(match.Snippet.Before))
-    fmt.Printf("Match:  %s\n", string(match.Snippet.Matching))
-    fmt.Printf("After:  %s\n", string(match.Snippet.After))
-
-    // Named capture groups (when available)
-    if secret, ok := match.NamedGroups["secret"]; ok {
-        fmt.Printf("Secret value: %s\n", string(secret))
-    }
 
     // Validation result (if validation enabled)
     if match.ValidationResult != nil {
@@ -193,7 +184,7 @@ for _, match := range matches {
 
 ## Context and Cancellation
 
-For long-running scans or when you need cancellation support:
+The context bounds validation work. It does not interrupt local pattern matching:
 
 ```go
 ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -210,7 +201,8 @@ if err != nil {
 
 ## Concurrency
 
-**Important:** Each scanner instance uses Hyperscan internally, which requires exclusive access to its scratch memory during scanning. For concurrent scanning, use one of these patterns:
+Native builds use the portable matcher or Vectorscan, which manages its own scratch pool.
+Reuse scanners across files. Wait for outstanding scans to finish before closing a scanner.
 
 ### Pattern 1: Multiple Scanner Instances
 
@@ -294,9 +286,8 @@ import (
 )
 
 func main() {
-    // Create scanner with validation
+    // Scan regular files locally without sending credentials to validation APIs.
     scanner, err := titus.NewScanner(
-        titus.WithValidation(),
         titus.WithContextLines(3),
     )
     if err != nil {
@@ -315,15 +306,14 @@ func main() {
             return err
         }
 
-        // Skip directories and binary files
-        if info.IsDir() {
+        // Skip directories, symlinks and special files.
+        if !info.Mode().IsRegular() {
             return nil
         }
 
         matches, err := scanner.ScanFile(path)
         if err != nil {
-            // Skip files that can't be scanned
-            return nil
+            return err
         }
 
         for _, match := range matches {
@@ -336,7 +326,7 @@ func main() {
             fmt.Printf("[%s] %s:%d - %s\n",
                 status,
                 path,
-                match.Location.SourceSpan.Start.Line,
+                match.Location.Source.Start.Line,
                 match.RuleName,
             )
         }
@@ -356,7 +346,7 @@ func main() {
 
 1. **Reuse the scanner**: Creating a scanner loads all rules into memory. Create one scanner and reuse it.
 
-2. **Batch scanning**: For many small pieces of content, the scanning overhead is minimal per call.
+2. **Avoid full-buffer copies**: If you already have a byte slice, pass it to `ScanBytes` rather than converting it to a string and back.
 
 3. **Disable validation for discovery**: Validation makes API calls which can be slow. Use `ScanString` without validation for initial discovery, then validate only interesting finds.
 
@@ -392,8 +382,11 @@ scanner, _ := titus.NewScanner(titus.WithRules(cloudRules))
 | `ScanString(content)` | Scan a string for secrets |
 | `ScanBytes(content)` | Scan raw bytes for secrets |
 | `ScanFile(path)` | Read and scan a file |
-| `ScanStringWithContext(ctx, content)` | Scan with cancellation support |
-| `ScanBytesWithContext(ctx, content)` | Scan bytes with cancellation |
+| `ScanStringWithContext(ctx, content)` | Scan a string with a validation context |
+| `ScanBytesWithContext(ctx, content)` | Scan bytes with a validation context |
+| `ScanStringWithFindings(ctx, content)` | Scan a string and group matches into findings |
+| `ScanBytesWithFindings(ctx, content)` | Scan bytes and group matches into findings |
+| `ScanFileWithFindings(ctx, path)` | Scan a file and group matches into findings |
 | `Close()` | Release scanner resources |
 | `RuleCount()` | Number of loaded rules |
 | `Rules()` | Get loaded rules |
@@ -408,3 +401,5 @@ scanner, _ := titus.NewScanner(titus.WithRules(cloudRules))
 | `WithContextLines(n)` | Lines of context around matches |
 | `WithValidation()` | Enable secret validation |
 | `WithValidationWorkers(n)` | Concurrent validation workers |
+| `WithScoring()` | Compute severity on findings |
+| `WithScopeEnabled(true)` | Allow dynamic scoring calls when scoring is enabled |

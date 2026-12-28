@@ -9,7 +9,7 @@ Titus assigns a numeric score to every finding to help you prioritize remediatio
 The scoring pipeline runs after a match is found:
 
 1. The rule's `base_score` becomes the starting score.
-2. All registered scorers are checked; any scorer targeting the matched rule ID contributes its modifiers.
+2. The first registered scorer targeting the finding's rule ID supplies its modifiers. If none matches, the base score stands.
 3. Modifiers are sorted by **descending priority** (highest number fires first). Modifiers with equal priority apply in YAML definition order.
 4. Each modifier either adds/subtracts a value (`delta`) or replaces the running score entirely (`set_score`).
 5. The final score is clamped to [0, 100] and mapped to a severity tier.
@@ -59,7 +59,7 @@ Source: `cmd/titus/scan.go`
 
 ## Built-in YAML Scorers
 
-Titus ships three YAML scorer files in `pkg/scoring/scorers/`. These run for every scan (static modifiers always; dynamic modifiers only with `--score-scope`).
+The YAML scorers live in `pkg/scoring/scorers/`. The examples below describe three of them. Dynamic modifiers run only with `--score-scope`.
 
 ### `aws.yaml` — AWS Credential Scoring
 
@@ -95,7 +95,7 @@ Classic PATs (`np.github.1`) and OAuth tokens (`np.github.2`) are scored by the
 
 ## Built-in Go Scorers
 
-Go scorers use service SDKs (not raw HTTP) for more sophisticated verification and run only when `--score-scope` is enabled. The full set is registered in `pkg/scoring/go_scorers.go`; the AWS and GitHub scorers documented below live in `pkg/scoring/aws.go`, `pkg/scoring/github.go`, and `pkg/scoring/github_classic.go`.
+Go scorers can combine static conditions with SDK or HTTP calls. Only the network conditions require `--score-scope`. The full set is registered in `pkg/scoring/go_scorers.go`.
 
 Go scorers take precedence over YAML scorers: if both a Go scorer and a YAML scorer target the same rule ID, the Go scorer wins.
 
@@ -202,7 +202,7 @@ You can write YAML scorers to extend or override scoring for any rule ID, includ
 scorers:
   - name: my-scorer-name
     rule_ids:
-      - np.aws.6          # list of rule IDs this scorer applies to
+      # This example assumes the rule captures both key_id and token.
       - my.custom.rule.1
     modifiers:
       # Static modifier: fires based on a named capture group value
@@ -270,8 +270,7 @@ group holding the secret:
 | `none` | No auth header — for APIs that take the credential in the URL or body via a `{{template}}` variable |
 
 An unsupported `auth.type` is rejected at load time rather than failing per-request.
-Keep `secret_group` set even with `none`: the response cache keys on it, so omitting
-it makes every finding sharing a URL template collide on one cache entry.
+The response cache distinguishes rendered URL, header and body values as well as the auth scheme and secret.
 
 **Firing conditions (`fires_when`):**
 
@@ -338,35 +337,26 @@ import (
 
 type myCondition struct{}
 
-// markDynamic gates this condition behind --score-scope.
-// Omit this method entirely for static conditions that always run.
-func (c *myCondition) markDynamic() {}
+// This static example is defined in pkg/scoring. For a condition that
+// calls a network service, also implement markDynamic() in this package.
 
-func (c *myCondition) Evaluate(ctx context.Context, m *types.Match) (bool, error) {
-    // Extract named capture groups from the match
-    token, ok := m.NamedGroups["token"]
-    if !ok {
-        return false, nil
-    }
-
-    // Perform your API or SDK call here.
-    // Return true to fire the modifier, false to skip it.
-    return checkTokenActive(ctx, string(token))
+func (c *myCondition) Evaluate(_ context.Context, m *types.Match) (bool, error) {
+    return m != nil && string(m.NamedGroups["environment"]) == "production", nil
 }
 ```
 
 ### Registering a Custom Go Scorer
 
 ```go
-func MyServiceScorer() *scoring.Scorer {
-    return &scoring.Scorer{
+func MyServiceScorer() *Scorer {
+    return &Scorer{
         Name:    "my-service-scope",
         RuleIDs: []string{"np.myservice.1"},
-        Modifiers: []scoring.Modifier{
+        Modifiers: []Modifier{
             {
-                Name:      "token-active",
+                Name:      "production-environment",
                 Priority:  90,
-                Kind:      scoring.ModifierKindDelta,
+                Kind:      ModifierKindDelta,
                 Value:     25,
                 Condition: &myCondition{},
             },
@@ -375,50 +365,46 @@ func MyServiceScorer() *scoring.Scorer {
 }
 ```
 
-Prepend your scorer to the scorer list inside `buildScoringEngine()` in `cmd/titus/scan.go`. Go scorers are first-match: if a Go scorer and a YAML scorer both target the same rule ID, the Go scorer wins.
+Register `MyServiceScorer()` in `BuiltinGoScorers()` in `pkg/scoring/go_scorers.go`. Both the CLI and library use `AllBuiltinScorers()`, which places Go scorers before YAML scorers.
 
 ---
 
 ## Library API
 
-If you use Titus as a Go library, scoring integrates through scanner options.
-
-### Scanner Options
+Use `WithScoring()` and a `Scan*WithFindings` method. Scores belong to findings, not individual matches. This example uses static scoring and makes no network requests. Only add `titus.WithScopeEnabled(true)` if live scope checks are authorized.
 
 ```go
-import "github.com/praetorian-inc/titus"
+package main
 
-// Enable scoring (static modifiers only, no network calls)
-scanner, err := titus.NewScanner(
-    titus.WithScoring(),
+import (
+    "context"
+    "fmt"
+    "log"
+
+    "github.com/praetorian-inc/titus"
 )
 
-// Enable dynamic scoring (makes live API/SDK calls)
-scanner, err := titus.NewScanner(
-    titus.WithScoring(titus.ScopeEnabled(true)),
-)
+func main() {
+    scanner, err := titus.NewScanner(
+        titus.WithScoring(),
+        titus.WithAccessibility(titus.AccessibilityPublic),
+    )
+    if err != nil {
+        log.Fatal(err)
+    }
+    defer scanner.Close()
 
-// Set accessibility context explicitly (disables auto-detection)
-scanner, err := titus.NewScanner(
-    titus.WithScoring(),
-    titus.WithAccessibility("public"),   // "public" or "private"
-)
-```
-
-### Accessing Score Results
-
-Each `Match` returned by the scanner includes an optional `Score` field:
-
-```go
-matches, _ := scanner.ScanString(content)
-for _, m := range matches {
-    if m.Score != nil {
-        fmt.Printf("%s: score=%d severity=%s\n",
-            m.RuleID, m.Score.Final, m.Score.SuggestedSeverity)
-
-        // Inspect which modifiers fired and by how much
-        for _, mod := range m.Score.Applied {
-            fmt.Printf("  [%s] %s: %+d\n", mod.Scorer, mod.Name, mod.Value)
+    findings, err := scanner.ScanStringWithFindings(context.Background(), "aws_access_key_id = AKIADEADBEEFDEADBEEF")
+    if err != nil {
+        log.Fatal(err)
+    }
+    for _, f := range findings {
+        if f.Score == nil {
+            continue
+        }
+        fmt.Printf("%s: score=%d severity=%s\n", f.RuleID, f.Score.Final, f.Score.SuggestedSeverity)
+        for _, mod := range f.Score.Applied {
+            fmt.Printf("  [%s] %s: %s %d\n", mod.Scorer, mod.Name, mod.Kind, mod.Value)
         }
     }
 }
@@ -426,6 +412,6 @@ for _, m := range matches {
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `m.Score.Final` | `int` | Final clamped score after all modifiers |
-| `m.Score.SuggestedSeverity` | `string` | Severity tier: `info`, `low`, `medium`, `high`, or `critical` |
-| `m.Score.Applied` | `[]AppliedModifier` | List of modifiers that fired, with scorer name, modifier name, and delta/set value |
+| `f.Score.Final` | `int` | Final clamped score after all modifiers |
+| `f.Score.SuggestedSeverity` | `string` | Severity tier: `info`, `low`, `medium`, `high`, or `critical` |
+| `f.Score.Applied` | `[]titus.ScoreModifier` | Modifiers that fired and their actions |
