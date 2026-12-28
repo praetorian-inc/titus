@@ -345,6 +345,7 @@ func TestNativeGitEnumerator_ContextCancellation(t *testing.T) {
 	enumerator.WalkAll = true
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	var count int
 	err := enumerator.enumerateAllHistoryNative(ctx, func(content []byte, blobID types.BlobID, prov types.Provenance) error {
@@ -355,13 +356,11 @@ func TestNativeGitEnumerator_ContextCancellation(t *testing.T) {
 		return nil
 	})
 
-	// Should get context canceled error (may also be wrapped).
-	if err == nil {
-		t.Fatal("expected error from context cancellation")
-	}
 	if !errors.Is(err, context.Canceled) {
-		// The error might come from a subprocess, so accept any error after cancel.
-		t.Logf("got non-context error after cancel (acceptable): %v", err)
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+	if count != 1 {
+		t.Fatalf("delivered %d blobs after canceling on the first callback", count)
 	}
 }
 

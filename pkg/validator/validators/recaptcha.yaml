@@ -1,8 +1,8 @@
 # pkg/validator/validators/recaptcha.yaml
 # Google reCAPTCHA secret key validation via the siteverify API.
-# The API always returns HTTP 200; invalid keys include "invalid-input-secret"
-# in the error-codes array. A valid key with a dummy response token returns
-# other errors (e.g. "timeout-or-duplicate") but NOT "invalid-input-secret".
+# siteverify's success describes the challenge. The dummy response lets us
+# identify an explicitly rejected secret, but normally cannot prove a live
+# secret. A failed challenge alone is intentionally undetermined, even on 200.
 validators:
   - name: recaptcha-secret-key
     rule_ids:
@@ -19,4 +19,5 @@ validators:
       body: "secret={{token}}&response=test"
       success_codes: [200]
       failure_codes: []
+      success_json_bool: success
       failure_body_contains: "invalid-input-secret"

@@ -228,6 +228,7 @@ func convertYAMLRule(yr yamlRule) (*types.Rule, error) {
 			MinSpecialChars:  yr.PatternRequirements.MinSpecialChars,
 			SpecialChars:     yr.PatternRequirements.SpecialChars,
 			IgnoreIfContains: yr.PatternRequirements.IgnoreIfContains,
+			IgnoreIfEquals:   yr.PatternRequirements.IgnoreIfEquals,
 			Luhn:             yr.PatternRequirements.Luhn,
 		}
 	}

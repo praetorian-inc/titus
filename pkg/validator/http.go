@@ -97,11 +97,10 @@ func (v *HTTPValidator) tryURL(ctx context.Context, match *types.Match, secret, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	needBody := v.def.HTTP.SuccessBodyContains != "" || v.def.HTTP.FailureBodyContains != "" || len(v.def.HTTP.Pull.JSON) > 0
 	var respBody []byte
-	if needBody {
+	if v.def.HTTP.needsBody() {
 		reader := io.Reader(resp.Body)
-		if v.def.HTTP.SuccessBodyContains == "" && v.def.HTTP.FailureBodyContains == "" {
+		if v.def.HTTP.SuccessJSONBool != "" || (v.def.HTTP.SuccessBodyContains == "" && v.def.HTTP.FailureBodyContains == "") {
 			reader = io.LimitReader(resp.Body, 1<<20)
 		}
 		respBody, err = io.ReadAll(reader)
@@ -263,7 +262,14 @@ func (v *HTTPValidator) evaluateResponse(statusCode int, body []byte) *types.Val
 	// Check success codes
 	for _, code := range v.def.HTTP.SuccessCodes {
 		if statusCode == code {
-			// If success_body_contains is specified, also check the body
+			// Some APIs return HTTP 200 even when the submitted challenge
+			// failed. That alone establishes neither validity nor revocation.
+			if field := v.def.HTTP.SuccessJSONBool; field != "" {
+				var data map[string]json.RawMessage
+				if err := json.Unmarshal(body, &data); err != nil || string(data[field]) != "true" {
+					return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("HTTP %d - response did not confirm credentials", statusCode))
+				}
+			}
 			if v.def.HTTP.SuccessBodyContains != "" {
 				if strings.Contains(bodyStr, v.def.HTTP.SuccessBodyContains) {
 					return types.NewValidationResult(types.StatusValid, 1.0, fmt.Sprintf("HTTP %d - credentials accepted", statusCode))

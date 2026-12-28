@@ -61,16 +61,27 @@ func passesPatternRequirements(text []byte, reqs *types.PatternRequirements) boo
 		return true
 	}
 
-	// Check ignore_if_contains (case-insensitive substring match)
-	lower := strings.ToLower(string(text))
-	for _, sub := range reqs.IgnoreIfContains {
-		if strings.Contains(lower, strings.ToLower(sub)) {
+	// Placeholders are exact values. Do not suppress a key merely because
+	// it contains a documented example or differs from it only in case.
+	for _, value := range reqs.IgnoreIfEquals {
+		if string(text) == value {
 			return false
+		}
+	}
+	if len(reqs.IgnoreIfContains) != 0 {
+		lower := strings.ToLower(string(text))
+		for _, sub := range reqs.IgnoreIfContains {
+			if strings.Contains(lower, strings.ToLower(sub)) {
+				return false
+			}
 		}
 	}
 
 	if reqs.Luhn && !luhnValid(text) {
 		return false
+	}
+	if reqs.MinDigits == 0 && reqs.MinUppercase == 0 && reqs.MinLowercase == 0 && reqs.MinSpecialChars == 0 {
+		return true
 	}
 
 	// Character class counts
