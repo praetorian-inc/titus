@@ -24,18 +24,21 @@ type jsonRange struct {
 	End   jsonPos `json:"end"`
 }
 
-// jsonLocation is one location of a match in JSON output. All 8 keys are
-// always present; an absent value is null. Values are exact bytes, never
-// display-sanitized (encoding/json escapes control characters safely).
+// jsonLocation is one location of a match in JSON output. All 10 keys are
+// always present; an absent value is null. Values are never display-sanitized
+// (encoding/json escapes control characters safely), but encoding/json replaces
+// invalid UTF-8 with U+FFFD, so the *_bytes keys carry the exact path bytes.
 type jsonLocation struct {
-	Repository   *string   `json:"repository"` // null for non-git
-	Path         string    `json:"path"`
-	Range        jsonRange `json:"range"`
-	Commit       *string   `json:"commit"`
-	CommitDate   *string   `json:"commit_date"` // RFC 3339
-	AbsolutePath *string   `json:"absolute_path"`
-	HostRecorded bool      `json:"host_recorded"`
-	CommitURL    *string   `json:"commit_url"` // null when no link can be built
+	Repository        *string   `json:"repository"` // null for non-git
+	Path              string    `json:"path"`
+	PathBytes         []byte    `json:"path_bytes"` // raw path bytes; Path replaces invalid UTF-8 with U+FFFD
+	Range             jsonRange `json:"range"`
+	Commit            *string   `json:"commit"`
+	CommitDate        *string   `json:"commit_date"` // RFC 3339
+	AbsolutePath      *string   `json:"absolute_path"`
+	AbsolutePathBytes []byte    `json:"absolute_path_bytes"` // raw bytes of AbsolutePath
+	HostRecorded      bool      `json:"host_recorded"`
+	CommitURL         *string   `json:"commit_url"` // null when no link can be built
 }
 
 // matchLocations returns every location of the blob a match was found in,
@@ -82,11 +85,15 @@ func toJSONLocations(m *types.Match, occs []types.Occurrence) []jsonLocation {
 		loc := jsonLocation{
 			Repository:   nonEmpty(o.Repository),
 			Path:         o.Path,
+			PathBytes:    []byte(o.Path),
 			Range:        rng,
 			Commit:       nonEmpty(o.Commit),
 			AbsolutePath: nonEmpty(o.AbsolutePath),
 			HostRecorded: o.HostRecorded,
 			CommitURL:    nonEmpty(commitlink.URL(o)),
+		}
+		if o.AbsolutePath != "" {
+			loc.AbsolutePathBytes = []byte(o.AbsolutePath)
 		}
 		if !o.CommitDate.IsZero() {
 			loc.CommitDate = nonEmpty(o.CommitDate.UTC().Format(time.RFC3339))

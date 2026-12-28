@@ -43,6 +43,7 @@
           {
             "repository": "github.com/acme/api",
             "path": "config/app.env",
+            "path_bytes": "Y29uZmlnL2FwcC5lbnY=",
             "range": {
               "start": {
                 "line": 3,
@@ -56,12 +57,14 @@
             "commit": "0000000000000000000000000000000000000001",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": true,
             "commit_url": "https://github.com/acme/api/commit/0000000000000000000000000000000000000001"
           },
           {
             "repository": "github.com/other/api",
             "path": "settings/app.env",
+            "path_bytes": "c2V0dGluZ3MvYXBwLmVudg==",
             "range": {
               "start": {
                 "line": 3,
@@ -75,6 +78,7 @@
             "commit": "0000000000000000000000000000000000000002",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": true,
             "commit_url": "https://github.com/other/api/commit/0000000000000000000000000000000000000002"
           }
@@ -126,6 +130,7 @@
           {
             "repository": "gitlab.example.com/acme/api",
             "path": "deploy.yml",
+            "path_bytes": "ZGVwbG95LnltbA==",
             "range": {
               "start": {
                 "line": 3,
@@ -139,6 +144,7 @@
             "commit": "0000000000000000000000000000000000000003",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": true,
             "commit_url": null
           }
@@ -190,6 +196,7 @@
           {
             "repository": "github.com/acme/team/api",
             "path": "a.txt",
+            "path_bytes": "YS50eHQ=",
             "range": {
               "start": {
                 "line": 3,
@@ -203,6 +210,7 @@
             "commit": "0000000000000000000000000000000000000004",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": true,
             "commit_url": null
           }
@@ -254,6 +262,7 @@
           {
             "repository": "gitlab.example.com/acme/team/sub/api",
             "path": "b.txt",
+            "path_bytes": "Yi50eHQ=",
             "range": {
               "start": {
                 "line": 3,
@@ -267,6 +276,7 @@
             "commit": "0000000000000000000000000000000000000005",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": true,
             "commit_url": null
           }
@@ -318,6 +328,7 @@
           {
             "repository": "gitlab.example.com/acme/team-other/api",
             "path": "c.txt",
+            "path_bytes": "Yy50eHQ=",
             "range": {
               "start": {
                 "line": 3,
@@ -331,6 +342,7 @@
             "commit": "0000000000000000000000000000000000000006",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": true,
             "commit_url": null
           }
@@ -382,6 +394,7 @@
           {
             "repository": "acme/api",
             "path": "h1.txt",
+            "path_bytes": "aDEudHh0",
             "range": {
               "start": {
                 "line": 3,
@@ -395,6 +408,7 @@
             "commit": "0000000000000000000000000000000000000007",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": false,
             "commit_url": null
           }
@@ -446,6 +460,7 @@
           {
             "repository": "api",
             "path": "h2.txt",
+            "path_bytes": "aDIudHh0",
             "range": {
               "start": {
                 "line": 3,
@@ -459,6 +474,7 @@
             "commit": "0000000000000000000000000000000000000008",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": false,
             "commit_url": null
           }
@@ -510,6 +526,7 @@
           {
             "repository": "team/api",
             "path": "h3.txt",
+            "path_bytes": "aDMudHh0",
             "range": {
               "start": {
                 "line": 3,
@@ -523,6 +540,7 @@
             "commit": "0000000000000000000000000000000000000009",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": false,
             "commit_url": null
           }
@@ -574,6 +592,7 @@
           {
             "repository": "zzz/unrelated",
             "path": "h4.txt",
+            "path_bytes": "aDQudHh0",
             "range": {
               "start": {
                 "line": 3,
@@ -587,6 +606,7 @@
             "commit": "000000000000000000000000000000000000000a",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": false,
             "commit_url": null
           }
@@ -638,6 +658,7 @@
           {
             "repository": "github.com/acmecorp/api",
             "path": "d.txt",
+            "path_bytes": "ZC50eHQ=",
             "range": {
               "start": {
                 "line": 3,
@@ -651,6 +672,7 @@
             "commit": "000000000000000000000000000000000000000b",
             "commit_date": "2026-06-15T09:30:00Z",
             "absolute_path": null,
+            "absolute_path_bytes": null,
             "host_recorded": true,
             "commit_url": "https://github.com/acmecorp/api/commit/000000000000000000000000000000000000000b"
           }
