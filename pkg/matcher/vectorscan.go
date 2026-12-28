@@ -620,7 +620,11 @@ func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts
 	matches := make([]*types.Match, 0)
 	ruleStats := make(map[string]RuleStat)
 	dedup := NewDeduplicator()
-	contentRunes := []rune(string(content))
+	// Most chunks have no candidates. Decode only for regexp2, at most once.
+	var contentRunes []rune
+	if len(matchedRuleIDs) != 0 {
+		contentRunes = []rune(string(content))
+	}
 
 	// For each Hyperscan-identified rule, use regexp2 to find precise match locations.
 	for ruleIdx := range matchedRuleIDs {
@@ -710,7 +714,7 @@ func (m *VectorscanMatcher) matchChunk(content []byte, blobID types.BlobID, opts
 
 	// Match fallback rules using regexp2
 	if len(m.fallbackRules) > 0 {
-		fallbackMatches := m.matchFallbackRules(content, blobID)
+		fallbackMatches := m.matchFallbackRules(content, contentRunes, blobID)
 		for _, match := range fallbackMatches {
 			if !dedup.IsDuplicate(match) {
 				dedup.Add(match)
@@ -811,9 +815,8 @@ func (m *VectorscanMatcher) matchChunked(content []byte, chunks []Chunk, blobID 
 
 // matchFallbackRules uses regexp2 to match patterns that are incompatible with Hyperscan.
 // It applies prefiltering to only check patterns whose keywords are found in content.
-func (m *VectorscanMatcher) matchFallbackRules(content []byte, blobID types.BlobID) []*types.Match {
+func (m *VectorscanMatcher) matchFallbackRules(content []byte, contentRunes []rune, blobID types.BlobID) []*types.Match {
 	var matches []*types.Match
-	contentRunes := []rune(string(content))
 
 	// Use prefilter to determine which fallback rules might match
 	// This dramatically reduces the number of regex executions
@@ -836,6 +839,9 @@ func (m *VectorscanMatcher) matchFallbackRules(content []byte, blobID types.Blob
 			continue
 		}
 
+		if contentRunes == nil {
+			contentRunes = []rune(string(content))
+		}
 		// Find all matches for this rule
 		match, err := re.FindRunesMatch(contentRunes)
 		if err != nil {
