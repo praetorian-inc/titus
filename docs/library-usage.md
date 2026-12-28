@@ -116,7 +116,9 @@ scanner, err := titus.NewScanner(titus.WithRules(rules))
 
 ### Filter Builtin Rules
 
-Use a subset of builtin rules:
+`NewScanner()` skips builtins marked `noisy: true`, including card-number rules.
+Use `titus.NewScanner(titus.WithNoisyRules())` to opt in. `LoadBuiltinRules()`
+returns the complete catalog, and `WithRules` runs exactly the rules you select:
 
 ```go
 rules, err := titus.LoadBuiltinRules()
@@ -399,6 +401,7 @@ scanner, _ := titus.NewScanner(titus.WithRules(cloudRules))
 | Option | Description |
 |--------|-------------|
 | `WithRules(rules)` | Use custom detection rules |
+| `WithNoisyRules()` | Include noisy builtins, which are off by default |
 | `WithContextLines(n)` | Lines of context around matches |
 | `WithValidation()` | Enable secret validation |
 | `WithValidationWorkers(n)` | Concurrent validation workers |
