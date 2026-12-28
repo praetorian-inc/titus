@@ -35,7 +35,6 @@ func main() {
         aws_access_key_id = AKIADEADBEEFDEADBEEF
         output = json
         max_retries = 3
-        aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
     `
 
     matches, err := scanner.ScanString(content)
@@ -49,7 +48,7 @@ func main() {
         fmt.Printf("  - %s (rule: %s) at line %d\n",
             match.RuleName,
             match.RuleID,
-            match.Location.SourceSpan.Start.Line,
+            match.Location.Source.Start.Line,
         )
     }
 }

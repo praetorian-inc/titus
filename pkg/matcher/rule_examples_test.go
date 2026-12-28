@@ -343,9 +343,11 @@ func TestGenericAPIKeyExcludesOnlyExactAWSExample(t *testing.T) {
 		{"prefix" + awsDocPlaceholderSecret, 1},
 		{awsRealSecret, 1},
 	} {
-		input := fmt.Sprintf("export AWS_SECRET_ACCESS_KEY='%s'", tc.value)
-		_, matches := ruleOutcome(t, r, input)
-		assert.Equal(t, tc.want, matches, "input %q", input)
+		for _, format := range []string{"export AWS_SECRET_ACCESS_KEY='%s'", "aws_secret_access_key = %s"} {
+			input := fmt.Sprintf(format, tc.value)
+			_, matches := ruleOutcome(t, r, input)
+			assert.Equal(t, tc.want, matches, "input %q", input)
+		}
 	}
 }
 
