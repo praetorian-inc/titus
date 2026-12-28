@@ -2,6 +2,8 @@ package matcher
 
 import (
 	"bytes"
+	"cmp"
+	"slices"
 	"sort"
 
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -12,7 +14,7 @@ import (
 //
 // When multiple rules (e.g., np.aws.1, np.aws.2, np.aws.6) match overlapping
 // credential data in the same file, only the most informative match is kept.
-// Matches are clustered by shared captured group values, then scored.
+// Only overlapping spans with a shared capture compete for the same location.
 type CrossRuleDeduplicator struct {
 	rules       map[string]*types.Rule
 	canValidate func(ruleID string) bool
@@ -37,8 +39,8 @@ func (d *CrossRuleDeduplicator) SetCanValidate(fn func(ruleID string) bool) {
 }
 
 // Deduplicate takes all matches from a single blob and returns only the
-// non-redundant subset. Matches are clustered by shared captured group values,
-// then for each cluster the most informative match is kept. Finally a generic
+// non-redundant subset. Overlapping matches sharing a capture form a
+// cluster, of which the most informative match is kept. Finally a generic
 // catch-all match is dropped when a provider-specific match overlaps it and
 // contains its captured value.
 func (d *CrossRuleDeduplicator) Deduplicate(matches []*types.Match) []*types.Match {
@@ -129,10 +131,17 @@ func (d *CrossRuleDeduplicator) secretValue(m *types.Match) []byte {
 	return SecretCapture(m, secretGroup)
 }
 
-// clusterBySharedValues groups matches whose captured group values overlap.
-// Uses union-find: if match A and match B share any exact group value,
-// they belong to the same cluster.
+// clusterBySharedValues joins overlapping spans by exact capture value.
+// Sweep in offset order without reordering the caller's matches.
 func (d *CrossRuleDeduplicator) clusterBySharedValues(matches []*types.Match) [][]*types.Match {
+	byStart := func(a, b *types.Match) int {
+		return cmp.Compare(a.Location.Offset.Start, b.Location.Offset.Start)
+	}
+	if !slices.IsSortedFunc(matches, byStart) {
+		matches = slices.Clone(matches)
+		slices.SortStableFunc(matches, byStart)
+	}
+
 	n := len(matches)
 	parent := make([]int, n)
 	for i := range parent {
@@ -154,54 +163,45 @@ func (d *CrossRuleDeduplicator) clusterBySharedValues(matches []*types.Match) []
 		}
 	}
 
-	// Map: group value → index of first match that has it
+	// Keep the furthest-reaching span per capture. A nested shorter match
+	// must not hide a later overlap. Once it ends, the next occurrence is
+	// independent even if the entire capture (or just a label) repeats.
 	valueIndex := make(map[string]int)
 
 	for i, m := range matches {
 		for _, g := range m.Groups {
-			val := string(g)
-			if val == "" {
+			if len(g) == 0 {
 				continue
 			}
-			if prev, exists := valueIndex[val]; exists {
-				union(i, prev)
-			} else {
-				valueIndex[val] = i
+			if prev, exists := valueIndex[string(g)]; exists {
+				last := matches[prev].Location.Offset
+				here := m.Location.Offset
+				// Identical spans also cover callers without offset data.
+				if here.Start < last.End || here == last {
+					union(i, prev)
+					if here.End <= last.End {
+						continue
+					}
+				}
 			}
+			valueIndex[string(g)] = i
 		}
 	}
 
-	// Collect clusters by root
-	clusterMap := make(map[int][]*types.Match)
+	// The first member encountered already has the cluster's minimum offset.
+	positions := make(map[int]int)
+	clusters := make([][]*types.Match, 0, n)
 	for i, m := range matches {
 		root := find(i)
-		clusterMap[root] = append(clusterMap[root], m)
-	}
-
-	clusters := make([][]*types.Match, 0, len(clusterMap))
-	for _, c := range clusterMap {
-		clusters = append(clusters, c)
-	}
-
-	// Sort clusters deterministically by minimum match start offset.
-	// This eliminates nondeterminism from Go's map iteration order.
-	sort.Slice(clusters, func(i, j int) bool {
-		return minStartOffset(clusters[i]) < minStartOffset(clusters[j])
-	})
-
-	return clusters
-}
-
-// minStartOffset returns the smallest Location.Offset.Start among all matches
-// in the cluster. Used to produce a deterministic cluster ordering.
-func minStartOffset(cluster []*types.Match) int64 {
-	min := cluster[0].Location.Offset.Start
-	for _, m := range cluster[1:] {
-		if m.Location.Offset.Start < min {
-			min = m.Location.Offset.Start
+		pos, ok := positions[root]
+		if !ok {
+			pos = len(clusters)
+			positions[root] = pos
+			clusters = append(clusters, nil)
 		}
+		clusters[pos] = append(clusters[pos], m)
 	}
-	return min
+	return clusters
 }
 
 // pickWinner selects the most informative match from a cluster.
