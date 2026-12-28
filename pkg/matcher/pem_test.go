@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
+	"strings"
 	"testing"
 
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -34,9 +35,16 @@ func TestPEMFixtureFiltering(t *testing.T) {
 			m, err := New(Config{Rules: []*types.Rule{r}})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, m.Close()) })
-			for _, sep := range []string{"\n", "\r\n", `\n`} {
-				variant := bytes.ReplaceAll(fixture, []byte{'\n'}, []byte(sep))
-				require.True(t, matchesPEMDigest(variant, digest))
+			for _, sep := range []string{"\n", "\r\n", `\n`, "\n    ", "\\n\" +\n    \""} {
+				variant := bytes.ReplaceAll(bytes.TrimSpace(fixture), []byte{'\n'}, []byte(sep))
+				require.True(t, matchesPEMDigest(variant, strings.ToUpper(digest)))
+				changed := bytes.ReplaceAll(bytes.TrimSpace(other), []byte{'\n'}, []byte(sep))
+				require.False(t, matchesPEMDigest(changed, digest))
+				if id == "np.pem.1" {
+					retained, err := m.Match(changed)
+					require.NoError(t, err)
+					require.Len(t, retained, 1, "must still detect a different payload with separator %q", sep)
+				}
 				matches, err := m.Match(variant)
 				require.NoError(t, err)
 				require.Empty(t, matches)
