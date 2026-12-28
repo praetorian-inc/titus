@@ -2,39 +2,26 @@ rules:
   - name: reCAPTCHA API Key
     id: kingfisher.recaptcha.1
     base_score: 45
+    # Site keys and server secrets have the same shape. Require a server-side
+    # binding rather than picking up an arbitrary key near a widget or script.
     pattern: |
       (?xi)
-      recaptcha
-      (?:.|[\n\r]){0,40}?
-      \b
-      (?P<token>
-        6l[c-f][a-z0-9_-].{36}
-      )
+      recaptcha (?: [_-]? v[23] )?
+      (?: [\s._-]* | ["']? \s* [:=] \s* \{? \s* ["']? )
+      (?: secret (?: [\s_-]? key )? | (?: private | api ) [\s_-]? key )
+      ["']? \s* (?: =>? | : ) \s* ["']?
+      (?P<token>6l[c-f][a-z0-9_-]{37}) (?![a-z0-9_-])
     pattern_requirements:
       min_digits: 3
     min_entropy: 3
     confidence: medium
     examples:
-      - recaptcha apikey = 6Lcr--w-BBBBBw-w-w----w-w-www-www--ww-w-
-      - recaptcha_secret = 6Lcw--w-AAAAAw-w-w----w-w-www-www--ww-w-
-      - '"recaptcha": { "site_key": "6Lcs--w-AAAAAw-w-w----w-w-www-www--ww-w-" }'
-    # Standalone YAML validator cannot handle this case: requires body
-    # interpolation (secret={{ TOKEN }}) and word matching, which are not
-    # supported by the standalone validator framework (pkg/validator/yaml.go).
-    validation:
-      type: Http
-      content:
-        request:
-          method: POST
-          url: https://www.google.com/recaptcha/api/siteverify
-          headers:
-            Content-Type: application/x-www-form-urlencoded
-          body: |
-            secret={{ TOKEN }}&response=test
-          response_matcher:
-            - report_response: true
-            - type: StatusMatch
-              status: [200]
-            - type: WordMatch
-              words: ['invalid-input-secret']
-              negative: true
+      - 'RECAPTCHA_SECRET_KEY=6Ld123abcde456FGhIjklmnOPqRsTuvwXyZ79ACD'
+      - 'recaptcha apikey = "6Ld123abcde456FGhIjklmnOPqRsTuvwXyZ79ACD"'
+      - '"recaptcha": { "secret": "6Ld123abcde456FGhIjklmnOPqRsTuvwXyZ79ACD" }'
+    negative_examples:
+      - '<div class="g-recaptcha" data-sitekey="6Ld123abcde456FGhIjklmnOPqRsTuvwXyZ79ACD"></div>'
+      - 'grecaptcha.render(widget, {sitekey: "6Ld123abcde456FGhIjklmnOPqRsTuvwXyZ79ACD"})'
+      - 'grecaptcha.execute("6Ld123abcde456FGhIjklmnOPqRsTuvwXyZ79ACD", {action: "login"})'
+      - 'https://www.google.com/recaptcha/api.js?render=6Ld123abcde456FGhIjklmnOPqRsTuvwXyZ79ACD'
+      - '"recaptcha": { "site_key": "6Ld123abcde456FGhIjklmnOPqRsTuvwXyZ79ACD" }'

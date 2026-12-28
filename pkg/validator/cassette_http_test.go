@@ -37,10 +37,7 @@ import (
 // does not exist, the test is skipped with a message showing the exact
 // one-command record invocation.
 //
-// Body-matching validators: if the YAML definition specifies success_body_contains
-// or failure_body_contains, vcrtest.WithResponseBody is automatically passed to
-// vcrtest.Client so the response body is retained in the cassette. Status-only
-// validators keep the default behaviour (response body elided).
+// Preserve response bodies when a validator needs them for evaluation or extraction.
 func runCassetteCase(t *testing.T, yamlFile, ruleID, cassette string, want types.ValidationStatus) {
 	t.Helper()
 
@@ -75,10 +72,9 @@ func runCassetteCase(t *testing.T, yamlFile, ruleID, cassette string, want types
 	require.NotNil(t, def, "no validator for rule %s found in %s", ruleID, yamlFile)
 
 	// Build the VCR-backed HTTP client.
-	// Body-matching validators (SuccessBodyContains or FailureBodyContains) need the
-	// response body retained in the cassette; status-only validators keep eliding it.
+	// Status-only validators keep eliding the response body.
 	var clientOpts []vcrtest.Option
-	if def.HTTP.SuccessBodyContains != "" || def.HTTP.FailureBodyContains != "" || len(def.HTTP.Pull.JSON) > 0 {
+	if def.HTTP.needsBody() {
 		clientOpts = append(clientOpts, vcrtest.WithResponseBody())
 	}
 	client := vcrtest.Client(t, cassette, clientOpts...)

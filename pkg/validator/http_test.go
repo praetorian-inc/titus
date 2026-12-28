@@ -14,6 +14,41 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestRecaptchaSiteverifyRequiresPositiveEvidence(t *testing.T) {
+	data, err := validatorsFS.ReadFile("validators/recaptcha.yaml")
+	require.NoError(t, err)
+	var cfg ValidatorsConfig
+	require.NoError(t, yaml.Unmarshal(data, &cfg))
+	require.Len(t, cfg.Validators, 1)
+	for _, tc := range []struct {
+		body string
+		want types.ValidationStatus
+	}{
+		{`{"success":true}`, types.StatusValid},
+		{`{"success":false,"error-codes":["invalid-input-secret"]}`, types.StatusInvalid},
+		{`{"success":false,"error-codes":["invalid-input-response"]}`, types.StatusUndetermined},
+		{`{"success":false,"error-codes":["timeout-or-duplicate"]}`, types.StatusUndetermined},
+		{`{"success":"true"}`, types.StatusUndetermined},
+		{`{}`, types.StatusUndetermined},
+		{`not JSON`, types.StatusUndetermined},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			def := cfg.Validators[0]
+			def.HTTP.URL = server.URL
+			v := NewHTTPValidator(def, server.Client())
+			result, err := v.Validate(t.Context(), &types.Match{
+				NamedGroups: map[string][]byte{"token": []byte("synthetic")},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, result.Status)
+		})
+	}
+}
+
 func TestHTTPValidator_Name(t *testing.T) {
 	def := ValidatorDef{
 		Name:    "github-token",

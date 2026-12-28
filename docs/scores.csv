@@ -451,7 +451,7 @@ kingfisher.pubnub.1,50,medium,PubNub publish key; enables publishing messages to
 kingfisher.pubnub.2,45,medium,PubNub subscribe key; enables reading real-time channel data — potential message interception.
 kingfisher.rapidapi.1,50,medium,RapidAPI key; access to subscribed APIs on RapidAPI marketplace — scope varies by subscriptions.
 kingfisher.readme.1,35,low,ReadMe documentation API key; access to developer documentation project settings — limited impact.
-kingfisher.recaptcha.1,45,medium,reCAPTCHA API key; pattern matches both site keys and secret keys — if secret key allows CAPTCHA bypass.
+kingfisher.recaptcha.1,45,medium,reCAPTCHA server credential; excludes public widget site keys.
 kingfisher.scale.1,50,medium,Scale AI data labeling live API key; access to AI annotation team management and task data.
 kingfisher.scale.2,35,low,Scale Callback Auth key (live_auth_ prefix); webhook signature verification only — cannot initiate API calls.
 np.sourcegraph.1,68,high,Sourcegraph Access Token (sgp_ prefix); code search access and potential lateral movement to linked GitHub/GitLab.
