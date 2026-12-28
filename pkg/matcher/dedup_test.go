@@ -117,7 +117,7 @@ func TestDeduplicator_ContentMode(t *testing.T) {
 	}
 	m2 := &types.Match{
 		RuleID:       "test-rule",
-		StructuralID: "loc2", // Different location
+		StructuralID: "loc2",                                       // Different location
 		Snippet:      types.Snippet{Matching: []byte("secret123")}, // Same content
 	}
 
@@ -140,7 +140,7 @@ func TestDeduplicator_LocationMode(t *testing.T) {
 	}
 	m2 := &types.Match{
 		RuleID:       "test-rule",
-		StructuralID: "loc2", // Different location
+		StructuralID: "loc2",                                       // Different location
 		Snippet:      types.Snippet{Matching: []byte("secret123")}, // Same content
 	}
 

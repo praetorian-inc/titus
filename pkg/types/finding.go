@@ -8,7 +8,7 @@ import (
 
 // Finding groups matches with same (rule, groups) for deduplication.
 type Finding struct {
-	ID      string   // SHA-1(rule_structural_id + '\0' + json(groups))
+	ID      string // SHA-1(rule_structural_id + '\0' + json(groups))
 	RuleID  string
 	Groups  [][]byte
 	Matches []*Match // matches belonging to this finding

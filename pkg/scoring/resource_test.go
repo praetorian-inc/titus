@@ -280,8 +280,8 @@ func TestAWSSecretsManagerCondition_MultiRegion(t *testing.T) {
 		resourceClientFactory: fakeRegionalResourceFactory(
 			&mockS3{},
 			map[string]secretsManagerAPI{
-				"us-west-2":  &mockSecretsManager{secrets: []string{"west-secret"}},
-				"eu-west-1":  &mockSecretsManager{secrets: []string{"eu-secret-1", "eu-secret-2"}},
+				"us-west-2": &mockSecretsManager{secrets: []string{"west-secret"}},
+				"eu-west-1": &mockSecretsManager{secrets: []string{"eu-secret-1", "eu-secret-2"}},
 			},
 		),
 	}
@@ -369,7 +369,7 @@ func TestAWSSecretsManagerCondition_IsDynamic(t *testing.T) {
 type condFunc func(ctx context.Context, m *types.Match) (bool, error)
 
 func (f condFunc) Evaluate(ctx context.Context, m *types.Match) (bool, error) { return f(ctx, m) }
-func (f condFunc) markDynamic()                                                {}
+func (f condFunc) markDynamic()                                               {}
 
 // ---------------------------------------------------------------------------
 // GitHub resources condition

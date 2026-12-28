@@ -147,8 +147,8 @@ func (e *ZendeskEnumerator) zdGet(ctx context.Context, reqURL string) ([]byte, e
 }
 
 type zdTicketsResponse struct {
-	Tickets []zdTicket `json:"tickets"`
-	NextPage string    `json:"next_page"`
+	Tickets  []zdTicket `json:"tickets"`
+	NextPage string     `json:"next_page"`
 }
 
 type zdTicket struct {

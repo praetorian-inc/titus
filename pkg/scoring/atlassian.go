@@ -112,7 +112,7 @@ func (c *atlassianSiteAdminCondition) Evaluate(ctx context.Context, m *types.Mat
 
 	// Check for admin indicators in the response
 	var userInfo struct {
-		AccountType    string `json:"accountType"`
+		AccountType      string `json:"accountType"`
 		ApplicationRoles struct {
 			Items []struct {
 				Key string `json:"key"`

@@ -42,7 +42,7 @@ func defaultAWSResourceClientFactory(ctx context.Context, keyID, secretKey, sess
 // m.Resources. Always fires true when buckets are found so it can apply
 // a score delta for production-named buckets.
 type awsS3BucketsCondition struct {
-	clientFactory        awsClientFactory
+	clientFactory         awsClientFactory
 	resourceClientFactory awsResourceClientFactory
 }
 
@@ -111,7 +111,7 @@ func (c *awsS3BucketsCondition) Evaluate(ctx context.Context, m *types.Match) (b
 // populates m.Resources with secret names. Fires true when any secrets are
 // found — this is high-severity (credential can reach other credentials).
 type awsSecretsManagerCondition struct {
-	clientFactory        awsClientFactory
+	clientFactory         awsClientFactory
 	resourceClientFactory awsResourceClientFactory
 }
 

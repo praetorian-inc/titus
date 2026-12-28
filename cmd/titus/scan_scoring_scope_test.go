@@ -216,9 +216,9 @@ func TestStripeScorer_ChargesDisabled_SetScore30(t *testing.T) {
 // rk_live_ key when charges_enabled=true.
 //
 // Modifier execution order (priority DESC):
-//   1. priority  90: charges-enabled-live   set_score 95 → 95
-//   2. priority  80: charges-disabled       does NOT fire (charges_enabled is true)
-//   3. priority  70: restricted-key-prefix  delta -25 → 95 - 25 = 70
+//  1. priority  90: charges-enabled-live   set_score 95 → 95
+//  2. priority  80: charges-disabled       does NOT fire (charges_enabled is true)
+//  3. priority  70: restricted-key-prefix  delta -25 → 95 - 25 = 70
 //
 // The restricted key penalty applies on top of the set_score. Final = 70.
 func TestStripeScorer_RestrictedKey_ChargesEnabled_Score70(t *testing.T) {
@@ -271,9 +271,9 @@ func TestStripeScorer_RestrictedKey_ChargesEnabled_Score70(t *testing.T) {
 // rk_live_ key when charges_enabled=false.
 //
 // Modifier execution order (priority DESC):
-//   1. priority  90: charges-enabled-live   does NOT fire
-//   2. priority  80: charges-disabled       set_score 30 → 30
-//   3. priority  70: restricted-key-prefix  delta -25 → 30 - 25 = 5
+//  1. priority  90: charges-enabled-live   does NOT fire
+//  2. priority  80: charges-disabled       set_score 30 → 30
+//  3. priority  70: restricted-key-prefix  delta -25 → 30 - 25 = 5
 //
 // Final = 5.
 func TestStripeScorer_RestrictedKey_ChargesDisabled_Score5(t *testing.T) {

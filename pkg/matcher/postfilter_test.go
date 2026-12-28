@@ -278,8 +278,8 @@ func TestSecretCapture_MultiCaptureRulesSelectPassword(t *testing.T) {
 	}
 
 	tests := []struct {
-		ruleID   string
-		input    string
+		ruleID     string
+		input      string
 		wantSecret string
 	}{
 		{

@@ -51,7 +51,6 @@ func TestBuildScoringEngine_BaseScoreOnly(t *testing.T) {
 	}
 }
 
-
 // TestBuildScoringEngine_WithScopeEnabled verifies the engine builds without
 // error when --score-scope is enabled.
 func TestBuildScoringEngine_WithScopeEnabled(t *testing.T) {
@@ -71,4 +70,3 @@ func TestBuildScoringEngine_WithScopeEnabled(t *testing.T) {
 	require.NotNil(t, eng)
 	// Engine is opaque; just verify it builds without error when scope is enabled.
 }
-

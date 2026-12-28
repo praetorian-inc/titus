@@ -8,9 +8,9 @@ import (
 // Prefilter uses Aho-Corasick for efficient keyword matching.
 type Prefilter struct {
 	matcher        *ahocorasick.Matcher
-	keywords       []string              // keyword at each index
+	keywords       []string                 // keyword at each index
 	keywordRules   map[string][]*types.Rule // keyword -> rules needing it
-	noKeywordRules []*types.Rule         // rules without keywords (always checked)
+	noKeywordRules []*types.Rule            // rules without keywords (always checked)
 }
 
 // New creates a prefilter from rules.

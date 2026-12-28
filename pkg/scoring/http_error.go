@@ -56,4 +56,3 @@ type HTTPModifierStats struct {
 func (s HTTPModifierStats) Any() bool {
 	return s.Timeouts > 0 || s.RateLimited > 0 || s.NetworkErrors > 0 || s.ServerErrors > 0
 }
-

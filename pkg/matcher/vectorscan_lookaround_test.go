@@ -154,4 +154,3 @@ func TestVectorscanMatcher_NoFallbackRulesAfterLookaroundStrip(t *testing.T) {
 	assert.False(t, fallbackIDs["np.generic.6"], "np.generic.6 should be compiled into Hyperscan, not fallback")
 	assert.Equal(t, 0, len(m.fallbackRules), "expected 0 fallback rules, got %d", len(m.fallbackRules))
 }
-

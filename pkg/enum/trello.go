@@ -165,9 +165,9 @@ type trelloAction struct {
 }
 
 type trelloChecklist struct {
-	ID         string              `json:"id"`
-	Name       string              `json:"name"`
-	CheckItems []trelloCheckItem   `json:"checkItems"`
+	ID         string            `json:"id"`
+	Name       string            `json:"name"`
+	CheckItems []trelloCheckItem `json:"checkItems"`
 }
 
 type trelloCheckItem struct {

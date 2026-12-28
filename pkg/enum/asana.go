@@ -40,10 +40,10 @@ const (
 // AsanaConfig configures the Asana enumerator.
 type AsanaConfig struct {
 	Token              string
-	BaseURL            string       // Optional; defaults to https://app.asana.com/api/1.0
-	Workspace          string       // Workspace GID
-	Team               string       // Team GID
-	Project            string       // Project GID
+	BaseURL            string // Optional; defaults to https://app.asana.com/api/1.0
+	Workspace          string // Workspace GID
+	Team               string // Team GID
+	Project            string // Project GID
 	IncludeAttachments bool
 	AttachmentMaxBytes int64        // Default 50MB
 	RatePerSec         float64      // Default 10.0

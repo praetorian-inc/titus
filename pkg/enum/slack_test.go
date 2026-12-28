@@ -335,8 +335,8 @@ func TestSlackEnumerate_NotInChannelSkipped(t *testing.T) {
 
 		case strings.Contains(path, "users.list"):
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":      true,
-				"members": []map[string]interface{}{},
+				"ok":                true,
+				"members":           []map[string]interface{}{},
 				"response_metadata": map[string]interface{}{"next_cursor": ""},
 			})
 
@@ -366,7 +366,7 @@ func TestSlackEnumerate_NotInChannelSkipped(t *testing.T) {
 				"messages": []map[string]interface{}{
 					{"user": "U001", "text": "hello from public", "ts": "1000.0001"},
 				},
-				"has_more": false,
+				"has_more":          false,
 				"response_metadata": map[string]interface{}{"next_cursor": ""},
 			})
 
@@ -549,8 +549,8 @@ func TestSlackEnumerate_Attachments(t *testing.T) {
 
 		case strings.Contains(path, "users.list"):
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"ok":      true,
-				"members": []map[string]interface{}{},
+				"ok":                true,
+				"members":           []map[string]interface{}{},
 				"response_metadata": map[string]interface{}{"next_cursor": ""},
 			})
 
@@ -576,7 +576,7 @@ func TestSlackEnumerate_Attachments(t *testing.T) {
 						},
 					},
 				},
-				"has_more": false,
+				"has_more":          false,
 				"response_metadata": map[string]interface{}{"next_cursor": ""},
 			})
 
@@ -689,9 +689,9 @@ func TestSlackFetchUserNames(t *testing.T) {
 	assert.Equal(t, 2, callCount, "should paginate through both pages")
 	assert.Len(t, names, 4)
 	assert.Equal(t, "Alice Smith", names["U001"])        // display_name preferred
-	assert.Equal(t, "Bob Jones", names["U002"])           // real_name fallback
-	assert.Equal(t, "charlie_no_profile", names["U003"])  // name fallback
-	assert.Equal(t, "Dana Lee", names["U004"])            // from second page
+	assert.Equal(t, "Bob Jones", names["U002"])          // real_name fallback
+	assert.Equal(t, "charlie_no_profile", names["U003"]) // name fallback
+	assert.Equal(t, "Dana Lee", names["U004"])           // from second page
 }
 
 func TestSlackIsAccessError(t *testing.T) {

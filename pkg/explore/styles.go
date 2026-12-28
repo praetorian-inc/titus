@@ -7,16 +7,16 @@ import (
 
 // Colors
 var (
-	colorPrimary   = lipgloss.Color("#e63948")  // red
-	colorSecondary = lipgloss.Color("10")  // green
-	colorMatch     = lipgloss.Color("#D4AF37")  // gold
-	colorError     = lipgloss.Color("9")   // red
-	colorMuted     = lipgloss.Color("8")   // gray
-	colorValid     = lipgloss.Color("10")  // green
-	colorInvalid   = lipgloss.Color("9")   // red
-	colorUndeterm  = lipgloss.Color("#D4AF37")  // gold
-	colorAccent    = lipgloss.Color("#11C3DB")  // cyan
-	colorHighlight = lipgloss.Color("15")  // white
+	colorPrimary   = lipgloss.Color("#e63948") // red
+	colorSecondary = lipgloss.Color("10")      // green
+	colorMatch     = lipgloss.Color("#D4AF37") // gold
+	colorError     = lipgloss.Color("9")       // red
+	colorMuted     = lipgloss.Color("8")       // gray
+	colorValid     = lipgloss.Color("10")      // green
+	colorInvalid   = lipgloss.Color("9")       // red
+	colorUndeterm  = lipgloss.Color("#D4AF37") // gold
+	colorAccent    = lipgloss.Color("#11C3DB") // cyan
+	colorHighlight = lipgloss.Color("15")      // white
 )
 
 // Pane border styles

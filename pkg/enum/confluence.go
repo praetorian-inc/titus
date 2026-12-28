@@ -20,13 +20,13 @@ import (
 
 // ConfluenceConfig configures the Confluence instance enumerator.
 type ConfluenceConfig struct {
-	BaseURL          string    // Confluence base URL (e.g., https://mysite.atlassian.net/wiki)
-	Token            string    // API token or PAT
-	Username         string    // Username for Cloud basic auth (empty = PAT/Bearer)
-	RateLimit        float64   // requests per second (default 5)
-	Spaces           string    // comma-separated space key filter (empty = all)
-	AllowInsecureHTTP bool     // allow plaintext HTTP base URLs
-	Verbose          io.Writer // progress output (nil = silent)
+	BaseURL           string    // Confluence base URL (e.g., https://mysite.atlassian.net/wiki)
+	Token             string    // API token or PAT
+	Username          string    // Username for Cloud basic auth (empty = PAT/Bearer)
+	RateLimit         float64   // requests per second (default 5)
+	Spaces            string    // comma-separated space key filter (empty = all)
+	AllowInsecureHTTP bool      // allow plaintext HTTP base URLs
+	Verbose           io.Writer // progress output (nil = silent)
 }
 
 // ConfluenceEnumerator enumerates blobs from a Confluence instance via the REST API.
@@ -96,7 +96,7 @@ func (e *ConfluenceEnumerator) progressf(format string, args ...interface{}) {
 }
 
 var (
-	cfCDATARe  = regexp.MustCompile(`(?s)<!\[CDATA\[(.*?)\]\]>`)
+	cfCDATARe   = regexp.MustCompile(`(?s)<!\[CDATA\[(.*?)\]\]>`)
 	cfHTMLTagRe = regexp.MustCompile(`<[^>]*>`)
 )
 

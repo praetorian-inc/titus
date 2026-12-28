@@ -40,12 +40,12 @@ func TestSentryDSNValidator_ParseDSN(t *testing.T) {
 	v := NewSentryDSNValidator()
 
 	tests := []struct {
-		name      string
-		dsn       string
-		wantKey   string
-		wantHost  string
-		wantProj  string
-		wantErr   bool
+		name     string
+		dsn      string
+		wantKey  string
+		wantHost string
+		wantProj string
+		wantErr  bool
 	}{
 		{
 			name:     "standard sentry.io DSN",

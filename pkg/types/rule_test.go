@@ -9,14 +9,14 @@ import (
 
 func TestRule(t *testing.T) {
 	rule := Rule{
-		ID:          "np.aws.1",
-		Name:        "AWS API Key",
-		Pattern:     `AKIA[0-9A-Z]{16}`,
-		Description: "Detects AWS API keys",
-		Examples:    []string{"AKIAIOSFODNN7EXAMPLE"},
+		ID:               "np.aws.1",
+		Name:             "AWS API Key",
+		Pattern:          `AKIA[0-9A-Z]{16}`,
+		Description:      "Detects AWS API keys",
+		Examples:         []string{"AKIAIOSFODNN7EXAMPLE"},
 		NegativeExamples: []string{"NOT_AN_AWS_KEY"},
-		References:  []string{"https://aws.amazon.com/security"},
-		Categories:  []string{"cloud", "aws", "credentials"},
+		References:       []string{"https://aws.amazon.com/security"},
+		Categories:       []string{"cloud", "aws", "credentials"},
 	}
 
 	assert.Equal(t, "np.aws.1", rule.ID)

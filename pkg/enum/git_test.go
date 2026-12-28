@@ -129,8 +129,8 @@ func TestGitEnumerator(t *testing.T) {
 
 	// Verify file names
 	expectedFiles := map[string]bool{
-		"file1.txt":       false,
-		"file2.txt":       false,
+		"file1.txt":         false,
+		"file2.txt":         false,
 		"subdir/nested.txt": false,
 	}
 	for _, name := range foundFiles {

@@ -20,8 +20,8 @@ func TestVectorscanMatcher_HybridApproach(t *testing.T) {
 			Pattern: `AKIA[0-9A-Z]{16}`,
 		},
 		{
-			ID:      "complex-pattern",
-			Name:    "Complex Pattern (Hyperscan incompatible)",
+			ID:   "complex-pattern",
+			Name: "Complex Pattern (Hyperscan incompatible)",
 			// Lookahead/lookbehind are not supported by Hyperscan
 			Pattern: `(?<=secret:)(?i)[a-z0-9]{20}`,
 		},

@@ -27,10 +27,10 @@ func runJiraCassetteCase(t *testing.T, cassette string, want types.ValidationSta
 	if !isRecording {
 		if _, err := os.Stat(cassetteFile); os.IsNotExist(err) {
 			t.Skipf(
-				"cassette not recorded yet; run:\n"+
-					"  SECRET_PLAINTEXT=<valid-token> JIRA_EMAIL=<email> JIRA_DOMAIN=<org>.atlassian.net "+
-					"RECORD=1 go test ./pkg/validator/ -run Test_jira_Valid\n"+
-					"  SECRET_PLAINTEXT=<invalid-token> JIRA_EMAIL=<email> JIRA_DOMAIN=<org>.atlassian.net "+
+				"cassette not recorded yet; run:\n" +
+					"  SECRET_PLAINTEXT=<valid-token> JIRA_EMAIL=<email> JIRA_DOMAIN=<org>.atlassian.net " +
+					"RECORD=1 go test ./pkg/validator/ -run Test_jira_Valid\n" +
+					"  SECRET_PLAINTEXT=<invalid-token> JIRA_EMAIL=<email> JIRA_DOMAIN=<org>.atlassian.net " +
 					"RECORD=1 go test ./pkg/validator/ -run Test_jira_Invalid",
 			)
 		}

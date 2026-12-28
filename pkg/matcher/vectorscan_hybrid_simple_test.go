@@ -19,8 +19,8 @@ func TestVectorscanMatcher_HybridSimple(t *testing.T) {
 			Pattern: `AKIA[0-9A-Z]{16}`,
 		},
 		{
-			ID:      "fallback-pattern",
-			Name:    "Fallback Pattern",
+			ID:   "fallback-pattern",
+			Name: "Fallback Pattern",
 			// Lookbehind is not supported by Hyperscan
 			Pattern: `(?<=secret:)[a-z0-9]{10}`,
 		},

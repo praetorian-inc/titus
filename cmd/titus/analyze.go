@@ -19,12 +19,12 @@ import (
 )
 
 var (
-	analyzeToken        string
-	analyzeFile         string
-	analyzeType         string
-	analyzeFormat       string
-	analyzeScoreTimeout time.Duration
-	analyzeScoreBudget  time.Duration
+	analyzeToken           string
+	analyzeFile            string
+	analyzeType            string
+	analyzeFormat          string
+	analyzeScoreTimeout    time.Duration
+	analyzeScoreBudget     time.Duration
 	analyzeValidateWorkers int
 )
 
