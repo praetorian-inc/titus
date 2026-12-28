@@ -231,6 +231,13 @@ func convertYAMLRule(yr yamlRule) (*types.Rule, error) {
 			IgnoreIfEquals:   yr.PatternRequirements.IgnoreIfEquals,
 			Luhn:             yr.PatternRequirements.Luhn,
 		}
+		if pattern := yr.PatternRequirements.IgnoreIfMatches; pattern != "" {
+			re, err := regexp.Compile(`\A(?:` + pattern + `)\z`)
+			if err != nil {
+				return nil, fmt.Errorf("rule %s: invalid ignore_if_matches: %w", yr.ID, err)
+			}
+			r.PatternRequirements.IgnoreIfMatches = re
+		}
 	}
 	r.StructuralID = r.ComputeStructuralID()
 	return r, nil

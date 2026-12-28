@@ -17,6 +17,9 @@ type PatternRequirements struct {
 	IgnoreIfContains []string `json:"ignore_if_contains,omitempty"`
 	IgnoreIfEquals   []string `json:"ignore_if_equals,omitempty"` // Exact, case-sensitive capture values
 	Luhn             bool     `json:"luhn,omitempty"`
+
+	// IgnoreIfMatches matches a placeholder shape against the whole capture.
+	IgnoreIfMatches *regexp.Regexp `json:"ignore_if_matches,omitempty"`
 }
 
 // Rule is a detection rule with pattern and metadata.

@@ -401,14 +401,26 @@ func TestRuleNegativeExamples_NoRuleMatchesItsOwnNegativeExamples(t *testing.T) 
 	}
 }
 
-// awsIgnoreIfContainsSubstringDrop is the reason np.aws.1 drops a key ID whose
-// body contains "EXAMPLE" away from the final 7 characters: its
-// pattern_requirements.ignore_if_contains: ["EXAMPLE"] is a plain
-// case-insensitive substring test on the key_id capture, so position is
-// irrelevant at the post-filter. Whether that filter should be narrowed now
-// that the precise lookahead exists is out of scope for LAB-6509.
-const awsIgnoreIfContainsSubstringDrop = "np.aws.1 pattern_requirements.ignore_if_contains " +
-	`["EXAMPLE"] is a substring test on key_id, so it drops any body containing EXAMPLE`
+func TestPlaceholderWordsInsideCredentials(t *testing.T) {
+	for _, id := range []string{"kingfisher.plaid.2", "kingfisher.plaid.3"} {
+		r := loadBuiltinRule(t, id)
+		for _, word := range []string{"test", "example", "changeme"} {
+			const key = "wuxd6sw7ma4lv10xremyhz7ulf9owc"
+			infix := key[:12] + word + key[12+len(word):]
+			_, got := ruleOutcome(t, r, `plaid_secret_key="`+infix+`"`)
+			assert.Positive(t, got, "%s dropped a credential containing %q", id, word)
+			_, got = ruleOutcome(t, r, `plaid_secret_key="`+word+key[len(word):]+`"`)
+			assert.Zero(t, got, "%s accepted a placeholder starting with %q", id, word)
+		}
+	}
+	r := loadBuiltinRule(t, "kingfisher.filezilla.2")
+	for _, word := range []string{"pAsswOrd", "EXAMPLE", "ChangeMe"} {
+		_, got := ruleOutcome(t, r, "<Pass>74zA!"+word+"Wz6bs13</Pass>")
+		assert.Positive(t, got, "dropped a credential containing %q", word)
+		_, got = ruleOutcome(t, r, "<Pass>"+word+"123!</Pass>")
+		assert.Zero(t, got, "reported a decorated placeholder %q", word)
+	}
+}
 
 // Real keys, and near-misses that resemble placeholders without being them,
 // must still be reported. This is the regression guard against a lookahead that
@@ -418,10 +430,6 @@ func TestAWSExampleKeys_RealAndNearMissKeysStillMatch(t *testing.T) {
 		name  string
 		keyID string
 		why   string
-		// pipelineDropsFor maps a rule ID to the reason that rule's POST-FILTERS
-		// drop this key ID even though its pattern admits it. Absent for every
-		// rule that reports the key ID normally.
-		pipelineDropsFor map[string]string
 	}{
 		{name: "real_AKIA", keyID: "AKIADEADBEEFDEADBEEF", why: "ordinary AKIA key, nothing EXAMPLE-like about it"},
 		{name: "real_A3T0", keyID: "A3T0ABCDEFGHIJKLMNOP", why: "ordinary A3T-family key"},
@@ -437,17 +445,11 @@ func TestAWSExampleKeys_RealAndNearMissKeysStillMatch(t *testing.T) {
 			name:  "nearmiss_EXAMPLE_at_body_start",
 			keyID: "AKIAEXAMPLE123456789",
 			why:   "EXAMPLE at the start of the 16-char body, not the end -- the lookahead is anchored to the last 7 characters, so this is a real key",
-			pipelineDropsFor: map[string]string{
-				"np.aws.1": awsIgnoreIfContainsSubstringDrop,
-			},
 		},
 		{
 			name:  "nearmiss_EXAMPLE_mid_body",
 			keyID: "AKIA0EXAMPLE12345678",
 			why:   "EXAMPLE in the middle of the body -- same reason; guards against a lookahead written as (?![A-Z0-9]*EXAMPLE) or (?!.*EXAMPLE)",
-			pipelineDropsFor: map[string]string{
-				"np.aws.1": awsIgnoreIfContainsSubstringDrop,
-			},
 		},
 	}
 
@@ -462,14 +464,6 @@ func TestAWSExampleKeys_RealAndNearMissKeysStillMatch(t *testing.T) {
 				// lookahead is positionally anchored to the last 7 characters.
 				assert.NotZerof(t, rx, "rule %q: pattern no longer matches key ID %q (%s; input %q) -- "+
 					"the EXAMPLE negative lookahead is too broad", ruleID, tc.keyID, tc.why, input)
-
-				if reason, drops := tc.pipelineDropsFor[ruleID]; drops {
-					assert.Zerof(t, pipeline, "rule %q: key ID %q survived the post-filters, but %s -- "+
-						"so it should have been dropped. If that requirement was narrowed or removed, "+
-						"delete this rule's entry from the case's pipelineDropsFor map so it asserts "+
-						"NotZero like the rest.", ruleID, tc.keyID, reason)
-					return
-				}
 
 				assert.NotZerof(t, pipeline, "rule %q: key ID %q (%s; input %q) matched the pattern but was "+
 					"dropped by the post-filters and would go unreported", ruleID, tc.keyID, tc.why, input)

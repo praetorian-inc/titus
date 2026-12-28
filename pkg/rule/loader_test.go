@@ -405,6 +405,25 @@ func TestLoadRule_WithPatternRequirements(t *testing.T) {
 	}
 }
 
+func TestLoadRule_PlaceholderPattern(t *testing.T) {
+	const prefix = `rules:
+  - name: Test
+    id: test.shape
+    pattern: '(.*)'
+    base_score: 10
+    pattern_requirements:
+      ignore_if_matches: `
+	r, err := NewLoader().LoadRule([]byte(prefix + `'(?:example|test)'`))
+	require.NoError(t, err)
+	re := r.PatternRequirements.IgnoreIfMatches
+	require.NotNil(t, re)
+	assert.True(t, re.MatchString("test"))
+	assert.False(t, re.MatchString("test876"))
+	assert.False(t, re.MatchString("123example"))
+	_, err = NewLoader().LoadRule([]byte(prefix + `'['`))
+	require.ErrorContains(t, err, "test.shape: invalid ignore_if_matches")
+}
+
 func TestLoadRule_NoPatternRequirements(t *testing.T) {
 	loader := NewLoader()
 

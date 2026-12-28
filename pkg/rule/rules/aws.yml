@@ -16,10 +16,6 @@ rules:
   - api
   - identifier
 
-  pattern_requirements:
-    ignore_if_contains:
-      - "EXAMPLE"
-
   examples:
   - 'A3T0ABCDEFGHIJKLMNOP'
   - 'AKIADEADBEEFDEADBEEF'

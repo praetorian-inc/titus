@@ -68,6 +68,9 @@ func passesPatternRequirements(text []byte, reqs *types.PatternRequirements) boo
 			return false
 		}
 	}
+	if reqs.IgnoreIfMatches != nil && reqs.IgnoreIfMatches.Match(text) {
+		return false
+	}
 	if len(reqs.IgnoreIfContains) != 0 {
 		lower := strings.ToLower(string(text))
 		for _, sub := range reqs.IgnoreIfContains {
