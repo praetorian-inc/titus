@@ -4,6 +4,7 @@ import (
 	"crypto/sha1" // #nosec G505 -- SHA1 is required for compatibility with NoseyParker rule structural IDs; not used as a cryptographic primitive.
 	"encoding/hex"
 	"regexp"
+	"regexp/syntax"
 )
 
 // PatternRequirements specifies minimum character-class counts that a captured
@@ -19,8 +20,40 @@ type PatternRequirements struct {
 	Luhn             bool     `json:"luhn,omitempty"`
 
 	// IgnoreIfMatches matches a placeholder shape against the whole capture.
-	IgnoreIfMatches *regexp.Regexp `json:"ignore_if_matches,omitempty"`
+	IgnoreIfMatches *CapturePattern `json:"ignore_if_matches,omitempty"`
 }
+
+// CapturePattern compiles a whole-capture filter for both YAML and JSON rules.
+type CapturePattern struct {
+	expr string
+	re   *regexp.Regexp
+}
+
+// UnmarshalText parses the expression before adding anchors. Unbalanced groups
+// must not be able to close the wrapper and escape either anchor.
+func (p *CapturePattern) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		*p = CapturePattern{}
+		return nil
+	}
+	expr := string(text)
+	parsed, err := syntax.Parse(expr, syntax.Perl)
+	if err != nil {
+		return err
+	}
+	re, err := regexp.Compile(`\A(?:` + parsed.String() + `)\z`)
+	if err != nil {
+		return err
+	}
+	*p = CapturePattern{expr: expr, re: re}
+	return nil
+}
+
+// MarshalText preserves the original expression across rule round trips.
+func (p CapturePattern) MarshalText() ([]byte, error) { return []byte(p.expr), nil }
+
+// Match reports whether the entire capture is a placeholder.
+func (p *CapturePattern) Match(text []byte) bool { return p.re != nil && p.re.Match(text) }
 
 // Rule is a detection rule with pattern and metadata.
 type Rule struct {

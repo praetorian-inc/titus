@@ -1,6 +1,7 @@
 package rule
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -417,11 +418,28 @@ func TestLoadRule_PlaceholderPattern(t *testing.T) {
 	require.NoError(t, err)
 	re := r.PatternRequirements.IgnoreIfMatches
 	require.NotNil(t, re)
-	assert.True(t, re.MatchString("test"))
-	assert.False(t, re.MatchString("test876"))
-	assert.False(t, re.MatchString("123example"))
-	_, err = NewLoader().LoadRule([]byte(prefix + `'['`))
-	require.ErrorContains(t, err, "test.shape: invalid ignore_if_matches")
+	assert.True(t, re.Match([]byte("test")))
+	assert.False(t, re.Match([]byte("test876")))
+	assert.False(t, re.Match([]byte("123example")))
+	for _, invalid := range []string{`'['`, `'example)|(?:test'`} {
+		_, err = NewLoader().LoadRule([]byte(prefix + invalid))
+		require.ErrorContains(t, err, "test.shape: invalid ignore_if_matches")
+	}
+}
+
+func TestPlaceholderPatternJSON(t *testing.T) {
+	var req types.PatternRequirements
+	const custom = `{"ignore_if_matches":"(?i)example[0-9]*|test"}`
+	require.NoError(t, json.Unmarshal([]byte(custom), &req))
+	require.NotNil(t, req.IgnoreIfMatches)
+	assert.True(t, req.IgnoreIfMatches.Match([]byte("Example123")))
+	assert.False(t, req.IgnoreIfMatches.Match([]byte("myExample123")))
+	assert.False(t, req.IgnoreIfMatches.Match([]byte("test876")))
+	encoded, err := json.Marshal(req)
+	require.NoError(t, err)
+	assert.JSONEq(t, custom, string(encoded))
+	require.NoError(t, json.Unmarshal([]byte(`{"ignore_if_matches":""}`), &req))
+	assert.False(t, req.IgnoreIfMatches.Match([]byte("retained")))
 }
 
 func TestLoadRule_NoPatternRequirements(t *testing.T) {

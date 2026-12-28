@@ -232,8 +232,8 @@ func convertYAMLRule(yr yamlRule) (*types.Rule, error) {
 			Luhn:             yr.PatternRequirements.Luhn,
 		}
 		if pattern := yr.PatternRequirements.IgnoreIfMatches; pattern != "" {
-			re, err := regexp.Compile(`\A(?:` + pattern + `)\z`)
-			if err != nil {
+			re := new(types.CapturePattern)
+			if err := re.UnmarshalText([]byte(pattern)); err != nil {
 				return nil, fmt.Errorf("rule %s: invalid ignore_if_matches: %w", yr.ID, err)
 			}
 			r.PatternRequirements.IgnoreIfMatches = re
