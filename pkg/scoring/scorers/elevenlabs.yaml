@@ -20,13 +20,13 @@
 # Two network calls per finding (subscription + voices).
 #
 # Score outcomes (base 55):
-#   enterprise + cloned voices:  55 + 15 + 5 + 10     = 85
-#   paid + cloned voices:        55 + 15 + 10          = 80
-#   enterprise + no cloned:      55 + 15 + 5 - 5       = 70
-#   paid + no cloned:            55 + 15 - 5            = 65
-#   free + cloned voices:        55 - 15 + 10           = 50
-#   free + no cloned:            55 - 15 - 5            = 35
-#   revoked:                                              5
+#   enterprise + cloned voices:  55 + 15 + 5 + 10 = 85
+#   paid + cloned voices:        55 + 15 + 10     = 80
+#   enterprise, no cloned:       55 + 15 + 5      = 75
+#   paid, no cloned:             55 + 15          = 70
+#   free + cloned voices:        55 - 15 + 10     = 50
+#   free, no cloned:             55 - 15          = 40
+#   revoked:                                        5
 #
 # API documentation:
 #   https://elevenlabs.io/docs/api-reference/user/subscription/get
@@ -96,19 +96,6 @@ scorers:
             path: ".tier"
             value: "free"
         delta: -15
-
-      # --- No cloned voices: only premade voices ---
-      # When the response does NOT contain "cloned", the key only
-      # has access to premade voices — lower abuse potential.
-      # Also fires on 401 responses, but revoked-key's set_score
-      # at priority 10 overrides it.
-      - name: no-cloned-voices
-        priority: 60
-        http: *elevenlabs_voices
-        fires_when:
-          negative: true
-          response_body_contains: '"cloned"'
-        delta: -5
 
       # --- Dead key: evaluated last, wins outright ---
       # ElevenLabs returns 401 for invalid keys. 403 is NOT included
