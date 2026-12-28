@@ -135,6 +135,7 @@ type Scanner struct {
 // scannerConfig holds scanner configuration.
 type scannerConfig struct {
 	rules             []*types.Rule
+	includeNoisy      bool
 	contextLines      int
 	enableValidation  bool
 	validationWorkers int
@@ -156,11 +157,16 @@ type scannerConfig struct {
 type Option func(*scannerConfig)
 
 // WithRules uses custom rules instead of builtin rules.
-// If not specified, the scanner uses all 444+ builtin detection rules.
+// Explicit rules are used as supplied, including rules marked noisy.
 func WithRules(rules []*Rule) Option {
 	return func(c *scannerConfig) {
 		c.rules = rules
 	}
+}
+
+// WithNoisyRules opts into noisy builtins, like the CLI's --include-noisy.
+func WithNoisyRules() Option {
+	return func(c *scannerConfig) { c.includeNoisy = true }
 }
 
 // WithContextLines sets the number of context lines to include around matches.
@@ -262,7 +268,7 @@ func WithMatchTimeout(d time.Duration) Option {
 // NewScanner creates a new Scanner with the given options.
 //
 // By default, the scanner:
-//   - Uses all builtin detection rules (444+ rules)
+//   - Uses builtin detection rules except those marked noisy (see WithNoisyRules)
 //   - Includes 2 lines of context around matches
 //   - Does NOT validate secrets (enable with WithValidation)
 //   - Does NOT score findings (enable with WithScoring)
@@ -300,7 +306,7 @@ func NewScanner(opts ...Option) (*Scanner, error) {
 		if err != nil {
 			return nil, fmt.Errorf("loading builtin rules: %w", err)
 		}
-		config.rules = rules
+		config.rules = rule.FilterNoisy(rules, config.includeNoisy)
 	}
 
 	// Create matcher
@@ -581,7 +587,7 @@ func LoadRulesFromFile(path string) ([]*Rule, error) {
 	return []*Rule{r}, nil
 }
 
-// LoadBuiltinRules returns all builtin detection rules.
+// LoadBuiltinRules returns the full catalog, including noisy rules.
 // This can be used to inspect available rules or create a subset.
 //
 // Example:

@@ -17,6 +17,43 @@ func TestNewScanner(t *testing.T) {
 	assert.Greater(t, scanner.RuleCount(), 100, "should have loaded many builtin rules")
 }
 
+func TestNoisyBuiltinOptIn(t *testing.T) {
+	all, err := LoadBuiltinRules()
+	require.NoError(t, err)
+	var card *Rule
+	for _, r := range all {
+		if r.ID == "np.ccn.1" {
+			card = r
+			break
+		}
+	}
+	require.NotNil(t, card)
+	for _, tc := range []struct {
+		name string
+		opts []Option
+		want bool
+	}{
+		{"default", nil, false},
+		{"opt-in", []Option{WithNoisyRules()}, true},
+		{"explicit", []Option{WithRules([]*Rule{card})}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scanner, err := NewScanner(tc.opts...)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, scanner.Close()) })
+			matches, err := scanner.ScanString(`card_number = "4532015112830366"`)
+			require.NoError(t, err)
+			var detected bool
+			for _, match := range matches {
+				if match.RuleID == card.ID {
+					detected = true
+				}
+			}
+			assert.Equal(t, tc.want, detected)
+		})
+	}
+}
+
 func TestNewScannerWithOptions(t *testing.T) {
 	scanner, err := NewScanner(
 		WithContextLines(5),
