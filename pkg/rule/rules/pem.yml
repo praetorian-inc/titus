@@ -18,6 +18,10 @@ rules:
   categories:
   - secret
 
+  # Netty OpenSsl.PROBING_KEY (SslUtils.java), not application TLS material.
+  pattern_requirements:
+    ignore_if_pem_sha256: '9186408b8399cd7bd95651a76d3f603b0b91631f5e6a226ef057cc48b4224398'
+
   references:
   - https://en.wikipedia.org/wiki/Privacy-Enhanced_Mail
   - https://datatracker.ietf.org/doc/html/rfc7468

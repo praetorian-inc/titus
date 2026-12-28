@@ -179,6 +179,12 @@ func filterMatches(matches []*types.Match, rules map[string]*types.Rule) []*type
 		if !passesPatternRequirements(secret, rule.PatternRequirements) {
 			continue
 		}
+		// PEM detectors capture different portions of the block. Compare the
+		// whole matched block, not the rule-specific entropy capture.
+		if req := rule.PatternRequirements; req != nil && req.IgnorePEMSHA256 != "" &&
+			matchesPEMDigest(m.Snippet.Matching, req.IgnorePEMSHA256) {
+			continue
+		}
 
 		out = append(out, m)
 	}
