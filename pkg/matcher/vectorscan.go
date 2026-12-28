@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 	"github.com/flier/gohs/hyperscan"
@@ -36,6 +37,7 @@ type VectorscanMatcher struct {
 	db          hyperscan.BlockDatabase
 	scratch     *hyperscan.Scratch
 	scratchPool chan *hyperscan.Scratch
+	runePool    chan []rune
 
 	// closeMu guards the scratch lifecycle. Readers are in-flight matches,
 	// the writer is Close, so Close cannot run while a match still holds a
@@ -149,6 +151,7 @@ func NewVectorscanWithTimeout(rules []*types.Rule, contextLines int, warnf func(
 	m := &VectorscanMatcher{
 		rules:          rules,
 		contextLines:   contextLines,
+		runePool:       make(chan []rune, 2), // At most 40 MiB idle at the 5 MiB chunk limit.
 		patternToRule:  make(map[uint]*types.Rule),
 		regexCache:     make(map[string]*regexp2.Regexp),
 		groupNameCache: make(map[string][]string),
@@ -558,6 +561,41 @@ func (m *VectorscanMatcher) releaseScratch(s *hyperscan.Scratch) {
 	}
 }
 
+// decodeChunk borrows private storage for the regexp2 pass. Match captures
+// own their bytes and retries use the original content, not this buffer.
+func (m *VectorscanMatcher) decodeChunk(content []byte) []rune {
+	var buf []rune
+	select {
+	case buf = <-m.runePool:
+	default:
+	}
+	if cap(buf) < len(content) {
+		if n := utf8.RuneCount(content); cap(buf) < n {
+			buf = make([]rune, 0, n)
+		}
+	}
+	for len(content) > 0 {
+		r, size := rune(content[0]), 1
+		if r >= utf8.RuneSelf {
+			r, size = utf8.DecodeRune(content)
+		}
+		buf = append(buf, r)
+		content = content[size:]
+	}
+	return buf
+}
+
+func (m *VectorscanMatcher) releaseRunes(buf []rune) {
+	if cap(buf) > defaultMaxChunkSize {
+		return
+	}
+	clear(buf)
+	select {
+	case m.runePool <- buf[:0]:
+	default:
+	}
+}
+
 // matchChunk performs matching on a single chunk of content.
 //
 // Hyperscan is used as a prefilter: its callback fires for every end position of a
@@ -616,7 +654,8 @@ func (m *VectorscanMatcher) matchChunk(content, prefix []byte, blobID types.Blob
 	// Most chunks have no candidates. Decode only for regexp2, at most once.
 	var contentRunes []rune
 	if len(matchedRuleIDs) != 0 {
-		contentRunes = []rune(string(content))
+		contentRunes = m.decodeChunk(content)
+		defer m.releaseRunes(contentRunes)
 	}
 
 	// For each Hyperscan-identified rule, use regexp2 to find precise match locations.
@@ -833,7 +872,8 @@ func (m *VectorscanMatcher) matchFallbackRules(content, prefix []byte, contentRu
 		}
 
 		if contentRunes == nil {
-			contentRunes = []rune(string(content))
+			contentRunes = m.decodeChunk(content)
+			defer m.releaseRunes(contentRunes)
 		}
 		// Find all matches for this rule
 		match, err := re.FindRunesMatch(contentRunes)
@@ -1029,6 +1069,7 @@ func (m *VectorscanMatcher) Close() error {
 	}
 
 	m.closed = true
+	m.runePool = nil
 
 	var closeErrors []error
 

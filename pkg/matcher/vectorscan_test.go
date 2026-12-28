@@ -387,6 +387,26 @@ func TestVectorscanMatcher_Deduplication(t *testing.T) {
 	assert.Len(t, matches, 3)
 }
 
+func TestVectorscanMatcher_CapturesSurviveBufferReuse(t *testing.T) {
+	rules := []*types.Rule{{ID: "marker", Pattern: `marker(?P<token>[0-9]+)`}}
+	m, err := NewVectorscan(rules, 0, nil)
+	require.NoError(t, err)
+	defer m.Close()
+
+	prefix := "東京\xff "
+	first, err := m.Match([]byte(prefix + "marker123456"))
+	require.NoError(t, err)
+	require.Len(t, first, 1)
+	second, err := m.Match([]byte("marker9"))
+	require.NoError(t, err)
+	require.Len(t, second, 1)
+	assert.Equal(t, []byte("9"), second[0].NamedGroups["token"])
+	assert.Equal(t, int64(len(prefix)), first[0].Location.Offset.Start)
+	assert.Equal(t, []byte("marker123456"), first[0].Snippet.Matching)
+	assert.Equal(t, []byte("123456"), first[0].NamedGroups["token"])
+	assert.Equal(t, [][]byte{[]byte("123456")}, first[0].Groups)
+}
+
 func TestVectorscanMatcher_LargeContent(t *testing.T) {
 	rules := []*types.Rule{
 		{
