@@ -67,10 +67,13 @@ func runEnumScan(cmd *cobra.Command, enumerator enum.Enumerator, service string)
 		ruleMap[r.ID] = r
 	}
 
+	var warnMu sync.Mutex
 	m, err := newMatcher(matcher.Config{
 		Rules:        rules,
 		ContextLines: 3,
 		WarnFunc: func(format string, args ...any) {
+			warnMu.Lock()
+			defer warnMu.Unlock()
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), format, args...)
 		},
 	})

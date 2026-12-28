@@ -25,6 +25,10 @@ type retryJob struct {
 	content []byte
 	blobID  types.BlobID
 	rule    *types.Rule
+	// Non-first Vectorscan chunks need the original coordinates, not the
+	// entire prefix (which would keep the whole file alive until drain).
+	start  int
+	origin types.SourcePoint
 }
 
 // PortableRegexpMatcher implements Matcher using regexp2 for native (non-WASM) builds.

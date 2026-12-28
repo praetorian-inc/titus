@@ -3,7 +3,6 @@
 package matcher
 
 import (
-	"bytes"
 	"sync"
 
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -18,27 +17,51 @@ const (
 type retryQueue struct {
 	retryMu      sync.Mutex
 	retryJobs    []retryJob
-	retryBlobs   map[types.BlobID]struct{}
+	retryBlobs   map[types.BlobID][]int // indexes into retryJobs, bounded by retryQueueCap
 	retryBytes   int
 	retryDropped int
 }
 
 func (q *retryQueue) enqueue(j retryJob) {
 	q.retryMu.Lock()
-	defer q.retryMu.Unlock()
-	if len(q.retryJobs) >= retryQueueCap || len(j.content) > retryByteCap-q.retryBytes {
+	// A blob may have multiple chunks, and multiple rules may time out
+	// on one chunk. Share only within a chunk and enqueue each rule once.
+	shared := false
+	for _, idx := range q.retryBlobs[j.blobID] {
+		prev := &q.retryJobs[idx]
+		if prev.start != j.start {
+			continue
+		}
+		if prev.rule.ID == j.rule.ID {
+			q.retryMu.Unlock()
+			return
+		}
+		j.content = prev.content
+		shared = true
+	}
+	if len(q.retryJobs) >= retryQueueCap || (!shared && len(j.content) > retryByteCap-q.retryBytes) {
 		q.retryDropped++
+		q.retryMu.Unlock()
 		return
 	}
-	// A chunk can pin an entire multi-GiB file even with a restricted slice
-	// capacity. Own only the bytes charged to this job, never the caller's buffer.
-	j.content = bytes.Clone(j.content)
-	q.retryBytes += len(j.content)
-	q.retryJobs = append(q.retryJobs, j)
-	if q.retryBlobs == nil {
-		q.retryBlobs = make(map[types.BlobID]struct{})
+	src := j.content
+	if !shared {
+		// Even a capacity-limited subslice could otherwise pin the full file.
+		j.content = make([]byte, len(src))
+		q.retryBytes += len(src)
 	}
-	q.retryBlobs[j.blobID] = struct{}{}
+	if q.retryBlobs == nil {
+		q.retryBlobs = make(map[types.BlobID][]int)
+	}
+	q.retryBlobs[j.blobID] = append(q.retryBlobs[j.blobID], len(q.retryJobs))
+	q.retryJobs = append(q.retryJobs, j)
+	q.retryMu.Unlock()
+
+	// Enqueuers only share the slice header. DrainTimedOut cannot read the
+	// buffer until all matching workers (including this copy) have joined.
+	if !shared {
+		copy(j.content, src)
+	}
 }
 
 // HasPendingRetry reports whether a blob still needs its provenance retained.
@@ -60,23 +83,5 @@ func (q *retryQueue) take(warnf func(string, ...any)) []retryJob {
 		warnf("[warn] retry queue cap (%d jobs or %d MiB) reached; %d (blob, rule) pairs were not retried\n",
 			retryQueueCap, retryByteCap>>20, dropped)
 	}
-	if len(jobs) < 2 {
-		return jobs
-	}
-	// Retry each (blob, rule) once. Clear discarded references before replay.
-	type pair struct {
-		blob types.BlobID
-		rule string
-	}
-	seen := make(map[pair]struct{}, len(jobs))
-	unique := jobs[:0]
-	for _, j := range jobs {
-		k := pair{j.blobID, j.rule.ID}
-		if _, ok := seen[k]; !ok {
-			seen[k] = struct{}{}
-			unique = append(unique, j)
-		}
-	}
-	clear(jobs[len(unique):])
-	return unique
+	return jobs
 }

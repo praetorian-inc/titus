@@ -82,6 +82,24 @@ func TestRetryByteBudgetAndBufferOwnership(t *testing.T) {
 	assert.Equal(t, 1, warnings, "previous drops must not be reported again")
 }
 
+func TestRetryRulesShareOneOwnedInput(t *testing.T) {
+	input := []byte("SECRET_KEY=ABCDEFGHIJ1234567890")
+	id := types.ComputeBlobID(input)
+	other := &types.Rule{ID: "second", Pattern: `SECRET_KEY=([A-Z]+)`}
+	m, err := NewPortableRegexp([]*types.Rule{retryPendingRule, other}, 0, nil)
+	require.NoError(t, err)
+	m.retryBytes = retryByteCap - len(input)
+	for _, rule := range []*types.Rule{retryPendingRule, retryPendingRule, other} {
+		m.enqueue(retryJob{content: input, blobID: id, rule: rule})
+	}
+	clear(input)
+	require.Zero(t, m.retryDropped, "duplicates and additional rules must not spend input budget")
+	matches, err := m.DrainTimedOut()
+	require.NoError(t, err)
+	require.Len(t, matches, 2)
+	assert.ElementsMatch(t, []string{retryPendingRule.ID, other.ID}, []string{matches[0].RuleID, matches[1].RuleID})
+}
+
 // noRetryMatcher is a Matcher that does not implement RetryReporter.
 type noRetryMatcher struct{ Matcher }
 
