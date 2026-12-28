@@ -414,11 +414,13 @@ func TestPlaceholderWordsInsideCredentials(t *testing.T) {
 		}
 	}
 	r := loadBuiltinRule(t, "kingfisher.filezilla.2")
-	for _, word := range []string{"pAsswOrd", "EXAMPLE", "ChangeMe"} {
-		_, got := ruleOutcome(t, r, "<Pass>74zA!"+word+"Wz6bs13</Pass>")
-		assert.Positive(t, got, "dropped a credential containing %q", word)
-		_, got = ruleOutcome(t, r, "<Pass>"+word+"123!</Pass>")
-		assert.Zero(t, got, "reported a decorated placeholder %q", word)
+	for _, value := range []string{"74zA!pAsswOrdWz6bs13", "74zA!EXAMPLEWz6bs13", "74zA!ChangeMeWz6bs13"} {
+		_, got := ruleOutcome(t, r, fmt.Sprintf("<Pass>%s</Pass>", value))
+		assert.Positive(t, got, "dropped a credential with an interior word")
+	}
+	for _, value := range []string{"pAsswOrd123!", "EXAMPLE123!", "ChangeMe123!", "{{ ftp_password }}", "${PASSWORD}", "your_password", "examplePassword", "!password!"} {
+		_, got := ruleOutcome(t, r, fmt.Sprintf("<Pass>%s</Pass>", value))
+		assert.Zero(t, got, "reported placeholder %q", value)
 	}
 }
 

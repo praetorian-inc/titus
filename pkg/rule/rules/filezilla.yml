@@ -25,7 +25,9 @@ rules:
     min_entropy: 2.8
     confidence: low
     pattern_requirements:
-      ignore_if_matches: '(?i)\s*(?:example|password|changeme)[0-9[:punct:]]*\s*'
+      # Ignore complete template references and decorated placeholders,
+      # not passwords that happen to contain these words.
+      ignore_if_matches: '(?i)\s*(?:\$\{\s*[\w.:-]+\s*\}|\{\{\s*[\w.:-]+\s*\}\}|[0-9[:punct:]]*(?:your[_-]?)?(?:example(?:[_-]?password)?|password|changeme)[0-9[:punct:]]*)\s*'
     examples:
       - "<Pass>Pr0dServ3r!</Pass>"
       - "<FileZilla3><Servers><Server><Pass>superS3cret!</Pass></Server></Servers></FileZilla3>"
