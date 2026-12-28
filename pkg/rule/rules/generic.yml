@@ -47,6 +47,11 @@ rules:
     \b
 
   categories: [fuzzy, generic, secret]
+  # Filter the published AWS example without changing the pattern and
+  # therefore the finding IDs of unrelated generic keys.
+  pattern_requirements:
+    ignore_if_equals:
+    - 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
 
   examples:
   - 'API_KEY = "951bc382db9abad29c68634761dd6e19"'
@@ -54,6 +59,7 @@ rules:
 
   negative_examples:
   - 'name="ws_plugin__s2member_amazon_s3_comp_files_access_key" id="ws-plugin--s2member-amazon-s3-comp-files-access-key"'
+  - 'export AWS_SECRET_ACCESS_KEY="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"'
 
 
 - name: Generic Username and Password

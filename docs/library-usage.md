@@ -114,6 +114,10 @@ if err != nil {
 scanner, err := titus.NewScanner(titus.WithRules(rules))
 ```
 
+To exclude documented placeholders without suppressing lookalikes, list them
+under `pattern_requirements.ignore_if_equals` in the rule YAML. Unlike
+`ignore_if_contains`, this matches the entire secret capture, case-sensitively.
+
 ### Filter Builtin Rules
 
 Use a subset of builtin rules:
