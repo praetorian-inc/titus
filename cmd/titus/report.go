@@ -741,6 +741,7 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 		ms := matchesByFinding[f.ID]
 		jms := make([]jsonMatch, 0, len(ms))
 		var earliest map[string]*jsonIntroduction
+		var legacyWorktrees []types.Occurrence
 		for _, m := range ms {
 			locs, ok := locationCache[m.BlobID]
 			if !ok {
@@ -761,7 +762,12 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 				if earliest == nil {
 					earliest = make(map[string]*jsonIntroduction)
 				}
-				recordIntroduction(earliest, o, locs.truncatedRepos[o.Repository], m.Location.Source.Start, len(jms))
+				if o.WorkingTree && o.LocalRepoRoot == "" && o.Host == "" && o.AbsolutePath != "" {
+					legacyWorktrees = append(legacyWorktrees, o)
+					continue
+				}
+				repo := introductionRepository(o)
+				recordIntroduction(earliest, repo, o, locs.truncatedRepos[repo], m.Location.Source.Start, len(jms))
 			}
 			jms = append(jms, jsonMatch{
 				Match:              m,
@@ -769,6 +775,9 @@ func outputReportJSON(cmd *cobra.Command, s store.Store, findings []*types.Findi
 				Locations:          toJSONLocations(m, locs.occs),
 				LocationsTruncated: locs.truncated,
 			})
+		}
+		if len(legacyWorktrees) != 0 {
+			resolveLegacyWorktrees(earliest, legacyWorktrees, ms, locationCache)
 		}
 		// Only redirect the legacy path on the match that owns the primary.
 		// A finding spanning repositories has no single primary path.

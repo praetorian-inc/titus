@@ -185,9 +185,11 @@ titus report sources
 titus report sources all
 ```
 
-In JSON reports, `earliest_locations` maps each repository to the earliest recorded introduction of that finding across all selected matches. Local repositories without a remote use their absolute folder when available. The comparison uses committer time, then path, commit, line and column. The original `locations` arrays retain all occurrences, including ties.
+In JSON reports, `earliest_locations` maps each repository to the earliest recorded introduction of that finding across the selected locations. Local repositories without a remote use their absolute repository top, even when the scan starts in a subdirectory. The comparison uses committer time, then path, commit, line and column. The original `locations` arrays retain all occurrences, including ties.
 
-A null entry means the earliest location is unknown: the repository has incomplete history, a working-tree occurrence, or a missing commit or date. The field itself is null when there are no Git locations. For a single repository with a known introduction, the owning match's `file_path` points to that path.
+A null entry means a selected location is from the working tree, lacks a path, commit or date, or has explicitly truncated history. The field itself is null when there are no Git locations. For a single repository with a known introduction, the owning match's `file_path` points to that path.
+
+This is the earliest evidence in the datastore, not proof of first exposure. A default clone scan only examines current files: the recorded commit may be a later edit of a file that already contained the finding. Use a full history scan to include earlier versions. Older datastores lack per-checkout truncation flags; rescan local repositories to distinguish checkouts previously scanned under the same name.
 
 You can also control the output format at scan time with `--format`:
 

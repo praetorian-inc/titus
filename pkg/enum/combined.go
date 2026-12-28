@@ -510,7 +510,10 @@ func (m *worktreeMerge) identity(ctx context.Context, g *GitEnumerator) types.Gi
 	}
 	host, remote, ok := originIdentity(ctx, g.config.Root)
 	id := g.repoIdentity(host, remote, ok)
-	return types.GitProvenance{RepoPath: id.path, Host: id.host, RepoRoot: id.root, RemoteIdentity: id.remote}
+	if !id.remote && m.prefix != "" {
+		id.top = repoTop(ctx, g.config.Root)
+	}
+	return types.GitProvenance{RepoPath: id.path, Host: id.host, RepoRoot: id.root, RepoTop: id.top, RemoteIdentity: id.remote}
 }
 
 // headBlobs maps each blob path in HEAD's tree under dir, relative to dir,
