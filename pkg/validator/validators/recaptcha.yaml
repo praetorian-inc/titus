@@ -1,7 +1,8 @@
 # pkg/validator/validators/recaptcha.yaml
 # Google reCAPTCHA secret key validation via the siteverify API.
-# A dummy challenge can fail for reasons unrelated to the secret. Never
-# treat HTTP 200 or the absence of invalid-input-secret as proof of validity.
+# siteverify's success describes the challenge. The dummy response lets us
+# identify an explicitly rejected secret, but normally cannot prove a live
+# secret. A failed challenge alone is intentionally undetermined, even on 200.
 validators:
   - name: recaptcha-secret-key
     rule_ids:
