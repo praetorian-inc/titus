@@ -16,18 +16,40 @@ func TestBuiltinElevenLabsScorer_IsRegisteredForRule(t *testing.T) {
 		got[m.Name] = m
 	}
 	for _, name := range []string{
-		"paid-tier", "free-tier", "revoked-key",
+		"paid-tier", "enterprise-tier", "has-cloned-voices",
+		"free-tier", "no-cloned-voices", "revoked-key",
 	} {
 		assert.Contains(t, got, name)
 	}
 }
 
-func TestBuiltinElevenLabsScorer_AllModifiersShareOneAuthedRequest(t *testing.T) {
+func TestBuiltinElevenLabsScorer_SubscriptionModifiersShareOneRequest(t *testing.T) {
 	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	subModifiers := []string{"paid-tier", "enterprise-tier", "free-tier", "revoked-key"}
 	for _, m := range s.Modifiers {
+		if !contains(subModifiers, m.Name) {
+			continue
+		}
 		cond, ok := m.Condition.(*httpCondition)
 		require.Truef(t, ok, "modifier %q should be http-backed", m.Name)
 		assert.Equal(t, "https://api.elevenlabs.io/v1/user/subscription", cond.url, "modifier %q", m.Name)
+		assert.Equal(t, "GET", cond.method, "modifier %q", m.Name)
+		assert.Equal(t, "header", cond.auth.Type, "modifier %q", m.Name)
+		assert.Equal(t, "xi-api-key", cond.auth.HeaderName, "modifier %q", m.Name)
+		assert.Equal(t, "token", cond.auth.SecretGroup, "modifier %q", m.Name)
+	}
+}
+
+func TestBuiltinElevenLabsScorer_VoiceModifiersShareOneRequest(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	voiceModifiers := []string{"has-cloned-voices", "no-cloned-voices"}
+	for _, m := range s.Modifiers {
+		if !contains(voiceModifiers, m.Name) {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.Truef(t, ok, "modifier %q should be http-backed", m.Name)
+		assert.Equal(t, "https://api.elevenlabs.io/v1/voices", cond.url, "modifier %q", m.Name)
 		assert.Equal(t, "GET", cond.method, "modifier %q", m.Name)
 		assert.Equal(t, "header", cond.auth.Type, "modifier %q", m.Name)
 		assert.Equal(t, "xi-api-key", cond.auth.HeaderName, "modifier %q", m.Name)
@@ -95,6 +117,57 @@ func TestBuiltinElevenLabsScorer_FreeTierChecksTierField(t *testing.T) {
 	t.Fatal("free-tier modifier not found")
 }
 
+func TestBuiltinElevenLabsScorer_EnterpriseTierChecksTierField(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	for _, m := range s.Modifiers {
+		if m.Name != "enterprise-tier" {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.True(t, ok)
+		leaf, ok := cond.firesWhen.(*jsonPathEqualsLeaf)
+		require.True(t, ok, "enterprise-tier should use json_path_equals")
+		assert.Equal(t, ".tier", leaf.Path)
+		assert.Equal(t, "enterprise", leaf.Value)
+		return
+	}
+	t.Fatal("enterprise-tier modifier not found")
+}
+
+func TestBuiltinElevenLabsScorer_HasClonedVoicesUsesBodyContains(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	for _, m := range s.Modifiers {
+		if m.Name != "has-cloned-voices" {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.True(t, ok)
+		leaf, ok := cond.firesWhen.(*responseBodyContainsLeaf)
+		require.True(t, ok, "has-cloned-voices should use response_body_contains")
+		assert.Equal(t, `"cloned"`, leaf.Value)
+		return
+	}
+	t.Fatal("has-cloned-voices modifier not found")
+}
+
+func TestBuiltinElevenLabsScorer_NoClonedVoicesIsNegated(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	for _, m := range s.Modifiers {
+		if m.Name != "no-cloned-voices" {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.True(t, ok)
+		neg, ok := cond.firesWhen.(*negatedLeaf)
+		require.True(t, ok, "no-cloned-voices should use negative: true")
+		leaf, ok := neg.inner.(*responseBodyContainsLeaf)
+		require.True(t, ok, "no-cloned-voices inner should be response_body_contains")
+		assert.Equal(t, `"cloned"`, leaf.Value)
+		return
+	}
+	t.Fatal("no-cloned-voices modifier not found")
+}
+
 func TestBuiltinElevenLabsScorer_RevokedKeyIs401Only(t *testing.T) {
 	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
 	for _, m := range s.Modifiers {
@@ -113,5 +186,27 @@ func TestBuiltinElevenLabsScorer_RevokedKeyIs401Only(t *testing.T) {
 
 func TestBuiltinElevenLabsScorer_ModifierCount(t *testing.T) {
 	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
-	assert.Len(t, s.Modifiers, 3)
+	assert.Len(t, s.Modifiers, 6)
+}
+
+func TestBuiltinElevenLabsScorer_PriorityOrdering(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	prio := make(map[string]int, len(s.Modifiers))
+	for _, m := range s.Modifiers {
+		prio[m.Name] = m.Priority
+	}
+	assert.Greater(t, prio["paid-tier"], prio["enterprise-tier"])
+	assert.Greater(t, prio["enterprise-tier"], prio["has-cloned-voices"])
+	assert.Greater(t, prio["has-cloned-voices"], prio["free-tier"])
+	assert.Greater(t, prio["free-tier"], prio["no-cloned-voices"])
+	assert.Greater(t, prio["no-cloned-voices"], prio["revoked-key"])
+}
+
+func contains(slice []string, s string) bool {
+	for _, v := range slice {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
