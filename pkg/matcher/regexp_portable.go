@@ -31,15 +31,23 @@ type retryJob struct {
 	origin types.SourcePoint
 }
 
-func (j retryJob) sourcePoint(offset int64) types.SourcePoint {
-	line, column := types.ComputeLineColumn(j.content, int(offset))
-	if j.start != 0 {
-		if line == 1 {
-			column += j.origin.Column - 1
-		}
-		line += j.origin.Line - 1
+func (j retryJob) locate(matches []*types.Match) {
+	types.PopulateSourcePositions(j.content, matches)
+	if j.start == 0 {
+		return
 	}
-	return types.SourcePoint{Line: line, Column: column}
+	absolute := func(p types.SourcePoint) types.SourcePoint {
+		if p.Line == 1 {
+			p.Column += j.origin.Column - 1
+		}
+		p.Line += j.origin.Line - 1
+		return p
+	}
+	for _, hit := range matches {
+		AdjustMatchOffset(hit, Chunk{StartOffset: j.start}, j.rule.StructuralID)
+		hit.Location.Source.Start = absolute(hit.Location.Source.Start)
+		hit.Location.Source.End = absolute(hit.Location.Source.End)
+	}
 }
 
 // PortableRegexpMatcher implements Matcher using regexp2 for native (non-WASM) builds.
@@ -438,8 +446,6 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 				}
 				lastEnd = match.Index + match.Length
 				result := cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines)
-				result.Location.Source.Start = j.sourcePoint(result.Location.Offset.Start)
-				result.Location.Source.End = j.sourcePoint(result.Location.Offset.End)
 				found = append(found, result)
 
 				match, err = re.FindNextMatch(match)
@@ -454,6 +460,7 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 					break
 				}
 			}
+			j.locate(found)
 			return found
 		}()
 

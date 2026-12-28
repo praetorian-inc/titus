@@ -143,14 +143,7 @@ func runEnumScan(cmd *cobra.Command, enumerator enum.Enumerator, service string)
 			return fmt.Errorf("matching content: %w", err)
 		}
 
-		for _, match := range matches {
-			startLine, startCol := types.ComputeLineColumn(content, int(match.Location.Offset.Start))
-			endLine, endCol := types.ComputeLineColumn(content, int(match.Location.Offset.End))
-			match.Location.Source.Start.Line = startLine
-			match.Location.Source.Start.Column = startCol
-			match.Location.Source.End.Line = endLine
-			match.Location.Source.End.Column = endCol
-		}
+		types.PopulateSourcePositions(content, matches)
 
 		mu.Lock()
 		defer mu.Unlock()
