@@ -1,0 +1,14 @@
+{
+  "reserved_domains": [
+    {
+      "id": "rd_3O74W6KJzzRS74ioixHQf7n0OB8",
+      "uri": "https://api.ngrok.com/reserved_domains/rd_3O74W6KJzzRS74ioixHQf7n0OB8",
+      "created_at": "2026-12-28T18:08:19Z",
+      "domain": "dedicator-uproar-tribune.ngrok-free.dev",
+      "region": "",
+      "is_dev": true
+    }
+  ],
+  "uri": "https://api.ngrok.com/reserved_domains",
+  "next_page_uri": null
+}

@@ -136,6 +136,27 @@ func TestNgrokScore_NoActiveNoReserved(t *testing.T) {
 	assert.False(t, slices.Contains(names, "has-reserved-addrs"))
 }
 
+// Free accounts get one auto-provisioned .ngrok-free.dev domain (is_dev: true).
+// The modifier threshold is >= 2 so this single dev domain must NOT fire.
+func TestNgrokScore_ActiveWithDevDomainOnly(t *testing.T) {
+	srv := ngrokServer(t,
+		200, loadFixture(t, "ngrok_endpoints_active.json"),
+		200, loadFixture(t, "ngrok_reserved_domains_dev_only.json"),
+		200, loadFixture(t, "ngrok_reserved_addrs_empty.json"))
+	defer srv.Close()
+
+	yaml := loadScorerYAML(t, "ngrok.yaml", map[string]string{
+		"https://api.ngrok.com": srv.URL,
+	})
+	score := scoreWithYAML(t, yaml, "kingfisher.ngrok.1", 70,
+		map[string][]byte{"token": []byte("ak_test123")})
+
+	assert.Equal(t, 80, score.Final, "active + dev domain only: 70 + 10 = 80, no domain bonus")
+	names := appliedNames(score)
+	assert.True(t, slices.Contains(names, "has-active-endpoints"))
+	assert.False(t, slices.Contains(names, "has-reserved-domains"))
+}
+
 func TestNgrokScore_RevokedKey(t *testing.T) {
 	errBody := []byte(`{"error_code":101,"status_code":401,"msg":"authentication failed"}`)
 	srv := ngrokServer(t,

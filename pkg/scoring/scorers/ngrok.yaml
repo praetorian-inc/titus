@@ -64,6 +64,9 @@ scorers:
       # --- Reserved domains: persistent custom domain infrastructure ---
       # Custom domains (e.g. app.example.com) can be used for phishing
       # or C2 and persist across tunnel restarts.
+      # Threshold is 2 because every free account gets one auto-provisioned
+      # .ngrok-free.dev dev domain (is_dev: true); >= 2 means at least one
+      # deliberately reserved domain exists.
       - name: has-reserved-domains
         priority: 85
         http: &ngrok_domains
@@ -78,7 +81,7 @@ scorers:
         fires_when:
           json_array_length_gte:
             path: ".reserved_domains"
-            value: 1
+            value: 2
         delta: 5
 
       # --- Reserved addresses: persistent TCP address infrastructure ---
