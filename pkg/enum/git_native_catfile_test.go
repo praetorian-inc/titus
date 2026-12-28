@@ -3,6 +3,7 @@ package enum
 import (
 	"context"
 	"errors"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -60,6 +61,9 @@ func TestStreamBlobContents_EarlyErrorReturnsPromptly(t *testing.T) {
 			if err != nil || len(rl.blobs) != 1 {
 				t.Fatalf("fixture: parseRevList = %d blobs, %v", len(rl.blobs), err)
 			}
+			// Force backpressure on stdin while the reader encounters an
+			// error. Cancellation must release both pipes.
+			rl.blobs = append(rl.blobs, make([]blobEntry, 8192)...)
 			// Cancelled at cleanup so a hung run cannot leak the fake git.
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
@@ -80,6 +84,31 @@ func TestStreamBlobContents_EarlyErrorReturnsPromptly(t *testing.T) {
 				t.Fatal("streamBlobContents did not return within 10s after an early error: git was not stopped or drained")
 			}
 		})
+	}
+}
+
+// Read more requests than fit in either pipe, in both supported object formats.
+// Verify the whole stream, not just its length: reordered hashes misattribute blobs.
+func TestCatFileRequestsAcrossBatches(t *testing.T) {
+	for _, width := range []int{40, 64} {
+		var input, want strings.Builder
+		for i := range 4096 {
+			suffix := strconv.FormatInt(int64(i), 16)
+			id := strings.Repeat("0", width-len(suffix)) + suffix
+			input.WriteString(id + " file.txt\n")
+			want.WriteString(id + "\n")
+		}
+		rl, err := parseRevList(strings.NewReader(input.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got strings.Builder
+		if _, err := io.Copy(&got, &catFileRequests{rl: &rl}); err != nil {
+			t.Fatal(err)
+		}
+		if got.String() != want.String() {
+			t.Fatalf("%d-character object IDs changed across request batches", width)
+		}
 	}
 }
 
