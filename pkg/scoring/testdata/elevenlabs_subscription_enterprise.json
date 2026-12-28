@@ -1,0 +1,16 @@
+{
+  "tier": "enterprise",
+  "character_count": 50000,
+  "character_limit": 2000000,
+  "can_extend_character_limit": true,
+  "allowed_to_extend_character_limit": true,
+  "next_character_count_reset_unix": 1735689600,
+  "voice_limit": 500,
+  "max_voice_add_edits": 100,
+  "voice_add_edit_counter": 15,
+  "professional_voice_limit": 50,
+  "can_use_instant_voice_cloning": true,
+  "can_use_professional_voice_cloning": true,
+  "currency": "usd",
+  "status": "active"
+}

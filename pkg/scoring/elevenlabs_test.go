@@ -1,6 +1,7 @@
 package scoring
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,15 +17,20 @@ func TestBuiltinElevenLabsScorer_IsRegisteredForRule(t *testing.T) {
 		got[m.Name] = m
 	}
 	for _, name := range []string{
-		"paid-tier", "free-tier", "revoked-key",
+		"paid-tier", "enterprise-tier", "has-cloned-voices",
+		"free-tier", "revoked-key",
 	} {
 		assert.Contains(t, got, name)
 	}
 }
 
-func TestBuiltinElevenLabsScorer_AllModifiersShareOneAuthedRequest(t *testing.T) {
+func TestBuiltinElevenLabsScorer_SubscriptionModifiersShareOneRequest(t *testing.T) {
 	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	subModifiers := []string{"paid-tier", "enterprise-tier", "free-tier", "revoked-key"}
 	for _, m := range s.Modifiers {
+		if !slices.Contains(subModifiers, m.Name) {
+			continue
+		}
 		cond, ok := m.Condition.(*httpCondition)
 		require.Truef(t, ok, "modifier %q should be http-backed", m.Name)
 		assert.Equal(t, "https://api.elevenlabs.io/v1/user/subscription", cond.url, "modifier %q", m.Name)
@@ -33,6 +39,24 @@ func TestBuiltinElevenLabsScorer_AllModifiersShareOneAuthedRequest(t *testing.T)
 		assert.Equal(t, "xi-api-key", cond.auth.HeaderName, "modifier %q", m.Name)
 		assert.Equal(t, "token", cond.auth.SecretGroup, "modifier %q", m.Name)
 	}
+}
+
+func TestBuiltinElevenLabsScorer_VoiceModifierUsesVoicesEndpoint(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	for _, m := range s.Modifiers {
+		if m.Name != "has-cloned-voices" {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.True(t, ok)
+		assert.Equal(t, "https://api.elevenlabs.io/v1/voices", cond.url)
+		assert.Equal(t, "GET", cond.method)
+		assert.Equal(t, "header", cond.auth.Type)
+		assert.Equal(t, "xi-api-key", cond.auth.HeaderName)
+		assert.Equal(t, "token", cond.auth.SecretGroup)
+		return
+	}
+	t.Fatal("has-cloned-voices modifier not found")
 }
 
 func TestBuiltinElevenLabsScorer_RevokedKeyIsLowestPriority(t *testing.T) {
@@ -95,6 +119,39 @@ func TestBuiltinElevenLabsScorer_FreeTierChecksTierField(t *testing.T) {
 	t.Fatal("free-tier modifier not found")
 }
 
+func TestBuiltinElevenLabsScorer_EnterpriseTierChecksTierField(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	for _, m := range s.Modifiers {
+		if m.Name != "enterprise-tier" {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.True(t, ok)
+		leaf, ok := cond.firesWhen.(*jsonPathEqualsLeaf)
+		require.True(t, ok, "enterprise-tier should use json_path_equals")
+		assert.Equal(t, ".tier", leaf.Path)
+		assert.Equal(t, "enterprise", leaf.Value)
+		return
+	}
+	t.Fatal("enterprise-tier modifier not found")
+}
+
+func TestBuiltinElevenLabsScorer_HasClonedVoicesUsesBodyContains(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	for _, m := range s.Modifiers {
+		if m.Name != "has-cloned-voices" {
+			continue
+		}
+		cond, ok := m.Condition.(*httpCondition)
+		require.True(t, ok)
+		leaf, ok := cond.firesWhen.(*responseBodyContainsLeaf)
+		require.True(t, ok, "has-cloned-voices should use response_body_contains")
+		assert.Equal(t, `"cloned"`, leaf.Value)
+		return
+	}
+	t.Fatal("has-cloned-voices modifier not found")
+}
+
 func TestBuiltinElevenLabsScorer_RevokedKeyIs401Only(t *testing.T) {
 	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
 	for _, m := range s.Modifiers {
@@ -113,5 +170,17 @@ func TestBuiltinElevenLabsScorer_RevokedKeyIs401Only(t *testing.T) {
 
 func TestBuiltinElevenLabsScorer_ModifierCount(t *testing.T) {
 	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
-	assert.Len(t, s.Modifiers, 3)
+	assert.Len(t, s.Modifiers, 5)
+}
+
+func TestBuiltinElevenLabsScorer_PriorityOrdering(t *testing.T) {
+	s := builtinScorerFor(t, "kingfisher.elevenlabs.1")
+	prio := make(map[string]int, len(s.Modifiers))
+	for _, m := range s.Modifiers {
+		prio[m.Name] = m.Priority
+	}
+	assert.Greater(t, prio["paid-tier"], prio["enterprise-tier"])
+	assert.Greater(t, prio["enterprise-tier"], prio["has-cloned-voices"])
+	assert.Greater(t, prio["has-cloned-voices"], prio["free-tier"])
+	assert.Greater(t, prio["free-tier"], prio["revoked-key"])
 }
