@@ -193,7 +193,7 @@ func TestGroupMatchesByFinding_CustomRule(t *testing.T) {
 
 	ruleMap := map[string]*types.Rule{} // empty: custom rule not in builtins
 
-	got := groupMatchesByFinding([]*types.Finding{finding}, matches, ruleMap)
+	got := types.GroupMatchesByFinding([]*types.Finding{finding}, matches, ruleMap)
 
 	paired := got[finding.ID]
 	if len(paired) != 2 {
@@ -239,7 +239,7 @@ func TestGroupMatchesByFinding_BuiltinFastPath(t *testing.T) {
 		{StructuralID: "m2", RuleID: r.ID, RuleName: r.Name, Groups: groups},
 	}
 
-	got := groupMatchesByFinding([]*types.Finding{finding}, matches, ruleMap)
+	got := types.GroupMatchesByFinding([]*types.Finding{finding}, matches, ruleMap)
 	if len(got[finding.ID]) != 2 {
 		t.Fatalf("expected 2 matches via fast path, got %d", len(got[finding.ID]))
 	}
@@ -268,7 +268,7 @@ func TestGroupMatchesByFinding_SameCustomRuleDifferentGroups(t *testing.T) {
 
 	ruleMap := map[string]*types.Rule{} // custom rule not in builtins
 
-	got := groupMatchesByFinding([]*types.Finding{findingA, findingB}, matches, ruleMap)
+	got := types.GroupMatchesByFinding([]*types.Finding{findingA, findingB}, matches, ruleMap)
 
 	pairedA := got[findingA.ID]
 	pairedB := got[findingB.ID]
@@ -303,7 +303,7 @@ func TestGroupMatchesByFinding_OrphanedCustomFinding(t *testing.T) {
 	}
 	ruleMap := map[string]*types.Rule{}
 
-	got := groupMatchesByFinding([]*types.Finding{finding}, matches, ruleMap)
+	got := types.GroupMatchesByFinding([]*types.Finding{finding}, matches, ruleMap)
 
 	paired := got[finding.ID]
 	if len(paired) != 0 {
