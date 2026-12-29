@@ -46,7 +46,7 @@ Regenerate with `make cli-docs` after adding, removing or renaming a command or 
 | [`titus rules`](#titus-rules) | *(none)* | Manage detection rules |
 | [`titus rules list`](#titus-rules-list) | *(none)* | List available rules |
 | [`titus scan`](#titus-scan) | *(none)* | Scan a target for secrets |
-| [`titus serve`](#titus-serve) | *(none)* | Run as streaming server for Burp extension integration |
+| [`titus serve`](#titus-serve) | *(none)* | Scan NDJSON requests with optional validation and scoring |
 | [`titus sharepoint`](#titus-sharepoint) | *(none)* | (deprecated: use 'titus enum microsoft sharepoint' instead) |
 | [`titus slack`](#titus-slack) | *(none)* | (deprecated: use 'titus enum slack' instead) |
 | [`titus version`](#titus-version) | *(none)* | Show version information |
@@ -1102,7 +1102,7 @@ Scan a target for secrets
 
 ## `titus serve`
 
-Run as streaming server for Burp extension integration
+Scan NDJSON requests with optional validation and scoring
 
 - Usage: `titus serve`
 - Aliases: *(none)*

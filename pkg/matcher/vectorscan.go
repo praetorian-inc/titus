@@ -32,6 +32,15 @@ import (
 // - Each goroutine needs its own scratch space (handled via a bounded pool)
 // - Match() is safe for concurrent calls from multiple goroutines
 type VectorscanMatcher struct {
+	*vectorscanResources
+	retryQueue
+	blacklistMu sync.Mutex
+	blacklist   map[string]int
+}
+
+// A scan borrows the compiled database and scratch pools under the owner's
+// close lock. Timeout counts and queued content are never shared by sessions.
+type vectorscanResources struct {
 	rules       []*types.Rule
 	db          hyperscan.BlockDatabase
 	scratch     *hyperscan.Scratch
@@ -60,12 +69,10 @@ type VectorscanMatcher struct {
 
 	warnf        func(string, ...any)
 	matchTimeout time.Duration // initial per-match timeout; 500ms by default
+}
 
-	retryQueue
-
-	// blacklistMu protects blacklist, which tracks per-rule timeout counts.
-	blacklistMu sync.Mutex
-	blacklist   map[string]int // ruleID → timeout count
+func (m *VectorscanMatcher) isolated() Matcher {
+	return &VectorscanMatcher{vectorscanResources: m.vectorscanResources}
 }
 
 // knownIncompatiblePatterns contains rule IDs that are known to be
@@ -147,7 +154,7 @@ func NewVectorscanWithTimeout(rules []*types.Rule, contextLines int, warnf func(
 		matchTimeout = 5 * time.Second
 	}
 
-	m := &VectorscanMatcher{
+	m := &VectorscanMatcher{vectorscanResources: &vectorscanResources{
 		rules:          rules,
 		contextLines:   contextLines,
 		runePool:       make(chan []rune, 2), // At most 40 MiB idle at the 5 MiB chunk limit.
@@ -157,8 +164,7 @@ func NewVectorscanWithTimeout(rules []*types.Rule, contextLines int, warnf func(
 		prefilter:      prefilter.New(rules),
 		warnf:          warnf,
 		matchTimeout:   matchTimeout,
-		blacklist:      make(map[string]int),
-	}
+	}}
 
 	// Compile patterns into Hyperscan database
 	if err := m.compilePatterns(); err != nil {
@@ -933,6 +939,9 @@ func (m *VectorscanMatcher) queueChunkRetry(content, prefix []byte, id types.Blo
 // See PortableRegexpMatcher.enqueueOrBlacklist for full behaviour documentation.
 func (m *VectorscanMatcher) enqueueOrBlacklist(j retryJob) {
 	m.blacklistMu.Lock()
+	if m.blacklist == nil {
+		m.blacklist = make(map[string]int)
+	}
 	m.blacklist[j.rule.ID]++
 	count := m.blacklist[j.rule.ID]
 	m.blacklistMu.Unlock()
@@ -961,86 +970,7 @@ func (m *VectorscanMatcher) enqueueOrBlacklist(j retryJob) {
 // through the same store pipeline as normal matches. Near-zero cost when no
 // timeouts occurred; overhead is proportional to the actual timeout count.
 func (m *VectorscanMatcher) DrainTimedOut() ([]*types.Match, error) {
-	jobs := m.take(m.warnf)
-
-	retryTimeout := 10 * m.matchTimeout
-	if retryTimeout > 30*time.Second {
-		retryTimeout = 30 * time.Second
-	}
-
-	var all []*types.Match
-	var seen map[string]struct{}
-	if len(jobs) > 1 {
-		seen = make(map[string]struct{})
-	}
-	for i, j := range jobs {
-		jobs[i].content = nil
-		re := m.regexCache[j.rule.Pattern]
-		if re == nil {
-			continue
-		}
-
-		// Temporarily raise timeout for the retry pass; use defer so it is
-		// always restored even if the work panics.
-		jobMatches := func() []*types.Match {
-			orig := re.MatchTimeout
-			re.MatchTimeout = retryTimeout
-			defer func() { re.MatchTimeout = orig }()
-
-			contentRunes := []rune(string(j.content))
-
-			match, err := re.FindRunesMatch(contentRunes)
-			if err != nil {
-				if strings.Contains(err.Error(), "match timeout") {
-					// Still times out with 30s: genuine catastrophic backtracking.
-					if m.warnf != nil {
-						m.warnf("[warn] rule %s regex timeout on blob %s (skipping rule for this blob)\n", j.rule.ID, j.blobID.Hex())
-					}
-				} else if m.warnf != nil {
-					m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", j.rule.ID, j.blobID.Hex(), err)
-				}
-				return nil
-			}
-
-			var found []*types.Match
-			cursor := matchCursor{content: j.content}
-			lastEnd := -1
-			for match != nil {
-				if match.Index <= lastEnd {
-					break
-				}
-				lastEnd = match.Index + match.Length
-				found = append(found, cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines))
-
-				match, err = re.FindNextMatch(match)
-				if err != nil {
-					if strings.Contains(err.Error(), "match timeout") {
-						if m.warnf != nil {
-							m.warnf("[warn] rule %s regex timeout on blob %s (skipping rule for this blob)\n", j.rule.ID, j.blobID.Hex())
-						}
-					} else if m.warnf != nil {
-						m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", j.rule.ID, j.blobID.Hex(), err)
-					}
-					break
-				}
-			}
-			j.locate(found)
-			return found
-		}()
-
-		for _, hit := range jobMatches {
-			// Neighboring chunks can rediscover the same absolute match.
-			if seen != nil {
-				if _, duplicate := seen[hit.StructuralID]; duplicate {
-					continue
-				}
-				seen[hit.StructuralID] = struct{}{}
-			}
-			all = append(all, hit)
-		}
-	}
-
-	return all, nil
+	return replayJobs(m.take(m.warnf), m.matchTimeout, m.contextLines, m.warnf)
 }
 
 // Close releases all resources associated with the matcher.

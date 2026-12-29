@@ -120,3 +120,40 @@ func TestHasPendingRetry_ForwardsThroughWrappers(t *testing.T) {
 
 	assert.False(t, HasPendingRetry(noRetryMatcher{inner}, id))
 }
+
+func TestIsolatedScansDoNotShareRetriesOrRanking(t *testing.T) {
+	rules := []*types.Rule{
+		{ID: "long", Pattern: `marker=(?P<token>[a-z]{6})`},
+		{ID: "short", Pattern: `marker=(?P<token>[a-z]+)`},
+	}
+	for _, r := range rules {
+		r.StructuralID = r.ComputeStructuralID()
+	}
+	m, err := New(Config{Rules: rules})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	input := []byte("marker=sample")
+	id := types.ComputeBlobID(input)
+
+	// A separate caller is still waiting to drain retries for this blob.
+	engine := m.(*dedupMatcher).inner.(*filteringMatcher).inner
+	engine.(interface{ enqueueOrBlacklist(retryJob) }).enqueueOrBlacklist(retryJob{
+		content: input, blobID: id, rule: rules[0],
+	})
+	for _, want := range []string{"short", "long"} {
+		t.Run(want, func(t *testing.T) {
+			t.Parallel()
+			var canValidate func(string) bool
+			if want == "short" {
+				canValidate = func(rule string) bool { return rule == "short" }
+			}
+			for range 20 {
+				hits, err := MatchIsolated(m, input, id, canValidate)
+				require.NoError(t, err)
+				require.Len(t, hits, 1)
+				require.Equal(t, want, hits[0].RuleID)
+				require.True(t, HasPendingRetry(m, id))
+			}
+		})
+	}
+}

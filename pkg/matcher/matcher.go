@@ -49,6 +49,48 @@ func HasPendingRetry(m Matcher, blobID types.BlobID) bool {
 	return ok && r.HasPendingRetry(blobID)
 }
 
+// MatchIsolated scans one blob using the compiled rules from New. Finish any
+// retries before filtering and ranking, without changing the shared matcher
+// or exposing this blob to a subsequent request's drain.
+func MatchIsolated(m Matcher, content []byte, id types.BlobID, canValidate func(string) bool) ([]*types.Match, error) {
+	switch layer := m.(type) {
+	case *dedupMatcher:
+		hits, err := MatchIsolated(layer.inner, content, id, canValidate)
+		ranker := *layer.dedup
+		if canValidate != nil {
+			ranker.SetCanValidate(canValidate)
+		}
+		return ranker.Deduplicate(hits), err
+	case *filteringMatcher:
+		hits, err := MatchIsolated(layer.inner, content, id, canValidate)
+		return layer.filter(hits), err
+	case interface{ isolated() Matcher }:
+		m = layer.isolated()
+	default:
+		// WASM does not queue retries.
+		return m.MatchWithBlobID(content, id)
+	}
+	hits, err := m.MatchWithBlobID(content, id)
+	if err != nil || !HasPendingRetry(m, id) {
+		return hits, err
+	}
+	recovered, err := m.DrainTimedOut()
+	if err != nil || len(hits) == 0 {
+		return recovered, err
+	}
+	// A timeout in FindNextMatch replays matches already emitted.
+	seen := make(map[string]bool, len(hits))
+	for _, hit := range hits {
+		seen[hit.StructuralID] = true
+	}
+	for _, hit := range recovered {
+		if !seen[hit.StructuralID] {
+			hits = append(hits, hit)
+		}
+	}
+	return hits, nil
+}
+
 // Config for matcher initialization.
 type Config struct {
 	// Rules to compile and load into the matcher

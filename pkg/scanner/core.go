@@ -29,6 +29,7 @@ func loadBuiltinRulesCached() ([]*types.Rule, error) {
 // Core wraps the matcher and store for scanning operations
 type Core struct {
 	matcher matcher.Matcher
+	rules   map[string]*types.Rule
 	store   store.Store
 	logger  DebugLogger
 }
@@ -94,6 +95,7 @@ func NewCore(rulesJSON string, logger DebugLogger) (*Core, error) {
 	logger.Log("NewCore complete")
 	return &Core{
 		matcher: m,
+		rules:   indexRules(rules),
 		store:   s,
 		logger:  logger,
 	}, nil
@@ -191,9 +193,27 @@ func NewCoreWithRules(rules []*types.Rule, logger DebugLogger, warnFunc func(str
 	logger.Log("NewCoreWithRules complete")
 	return &Core{
 		matcher: m,
+		rules:   indexRules(rules),
 		store:   s,
 		logger:  logger,
 	}, nil
+}
+
+func indexRules(rules []*types.Rule) map[string]*types.Rule {
+	index := make(map[string]*types.Rule, len(rules))
+	for _, r := range rules {
+		index[r.ID] = r
+	}
+	return index
+}
+
+// Rule returns immutable metadata for a match produced by this core.
+func (c *Core) Rule(id string) *types.Rule { return c.rules[id] }
+
+// ScanIsolated completes a blob's retries and applies validator-aware
+// ranking without changing the core's default settings.
+func (c *Core) ScanIsolated(content []byte, id types.BlobID, canValidate func(string) bool) ([]*types.Match, error) {
+	return matcher.MatchIsolated(c.matcher, content, id, canValidate)
 }
 
 // GetBuiltinRules returns the built-in rules (cached)
