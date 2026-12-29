@@ -694,6 +694,24 @@ func TestSQLite_OpensPreChangeDatastore(t *testing.T) {
 	assert.Equal(t, "ok", integrity)
 }
 
+func TestSQLite_ProvenanceBlobLookupIndex(t *testing.T) {
+	s, err := NewSQLite(filepath.Join(t.TempDir(), "ds.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+
+	// The uniqueness constraint must support per-blob reads without a
+	// second index to maintain on every insert. Don't pin SQLite's index name.
+	var indexes, uniqueIndexes int
+	require.NoError(t, s.db.QueryRow(`
+		SELECT count(*), count(*) FILTER (WHERE i."unique" = 1)
+		FROM pragma_index_list('provenance') AS i
+		JOIN pragma_index_info(i.name) AS c ON c.seqno = 0
+		WHERE c.name = 'blob_id' AND i.partial = 0
+	`).Scan(&indexes, &uniqueIndexes))
+	assert.Equal(t, 1, indexes)
+	assert.Equal(t, 1, uniqueIndexes)
+}
+
 func TestSQLite_BlobLocationsSchema(t *testing.T) {
 	s, err := NewSQLite(filepath.Join(t.TempDir(), "ds.db"))
 	require.NoError(t, err)
