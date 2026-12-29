@@ -10,6 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPortableNoHitsRemainAnEmptyArray(t *testing.T) {
+	m, err := NewPortableRegexp([]*types.Rule{{ID: "marker", Pattern: "marker"}}, 0, nil)
+	require.NoError(t, err)
+	for _, size := range []int{parallelThreshold - 1, parallelThreshold, defaultMaxChunkSize + 1} {
+		hits, err := m.Match(bytes.Repeat([]byte{'x'}, size))
+		require.NoError(t, err)
+		require.Equal(t, []*types.Match{}, hits, "size %d", size)
+	}
+}
+
 func TestPortableWindowsMatchWholeBlob(t *testing.T) {
 	// No line breaks near either seam. Put a multibyte character across a
 	// cut, and a malformed sequence before it, to exercise byte offsets.

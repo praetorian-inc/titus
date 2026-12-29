@@ -367,7 +367,12 @@ func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobI
 		first = next
 	}
 
-	var allMatches []*types.Match
+	// Preallocate once, including a non-nil empty slice for JSON clients.
+	count := 0
+	for _, found := range results {
+		count += len(found)
+	}
+	allMatches := make([]*types.Match, 0, count)
 	dedup := NewDeduplicator()
 	for _, found := range results {
 		for _, match := range found {
@@ -397,6 +402,8 @@ func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobI
 // enqueueOrBlacklist applies the per-rule blacklist and queue-cap checks before
 // appending a retry job. Call this at every timeout site instead of directly
 // appending to retryJobs.
+// As in Vectorscan, each timed-out window counts separately. Otherwise one
+// large blob could queue hundreds of long retries for the same rule.
 //
 // Behaviour:
 //   - If the rule has already been blacklisted (count > threshold), the job is
