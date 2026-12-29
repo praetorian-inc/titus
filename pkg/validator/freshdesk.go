@@ -38,12 +38,12 @@ func (v *FreshdeskValidator) CanValidate(ruleID string) bool {
 func (v *FreshdeskValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	token := extractNamedGroup(match, "token")
 	if token == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no API key found in match"), nil
+		return missingInput("no API key found in match"), nil
 	}
 
 	domain := searchSnippet(match.Snippet, freshdeskDomainPatterns)
 	if domain == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "freshdesk domain not found in context"), nil
+		return missingInput("freshdesk domain not found in context"), nil
 	}
 
 	baseURL := fmt.Sprintf("https://%s", domain)
@@ -53,7 +53,7 @@ func (v *FreshdeskValidator) Validate(ctx context.Context, match *types.Match) (
 func (v *FreshdeskValidator) validateAgainst(ctx context.Context, match *types.Match, baseURL string) (*types.ValidationResult, error) {
 	token := extractNamedGroup(match, "token")
 	if token == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no API key found in match"), nil
+		return missingInput("no API key found in match"), nil
 	}
 
 	url := baseURL + "/api/v2/agents/me"

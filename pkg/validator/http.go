@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 type HTTPValidator struct {
 	def    ValidatorDef
 	client *http.Client
+	inputs []string // group names referenced in request templates
 }
 
 // NewHTTPValidator creates a validator from a YAML definition.
@@ -25,10 +27,19 @@ func NewHTTPValidator(def ValidatorDef, client *http.Client) *HTTPValidator {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return &HTTPValidator{
-		def:    def,
-		client: client,
+	v := &HTTPValidator{def: def, client: client}
+	addInputs := func(s string) {
+		for _, field := range templateVar.FindAllStringSubmatch(s, -1) {
+			v.inputs = append(v.inputs, field[1])
+		}
 	}
+	addInputs(def.HTTP.URL)
+	addInputs(def.HTTP.Body)
+	addInputs(def.HTTP.Auth.Username)
+	for _, h := range def.HTTP.Headers {
+		addInputs(h.Value)
+	}
+	return v
 }
 
 // Name returns the validator name.
@@ -48,14 +59,27 @@ func (v *HTTPValidator) CanValidate(ruleID string) bool {
 
 // Validate performs HTTP validation against the configured endpoint.
 func (v *HTTPValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
+	for _, name := range v.inputs {
+		if len(match.NamedGroups[name]) == 0 {
+			return missingInput("missing request field " + name), nil
+		}
+	}
 	secret, err := v.extractSecret(match)
 	if err != nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, err.Error()), nil
+		return parseFailure(err, "secret_group not specified in validator config"), nil
 	}
 
 	urls := append([]string{v.def.HTTP.URL}, v.def.HTTP.FallbackURLs...)
 
 	for i, rawURL := range urls {
+		// A successful primary request needs no fallback-specific fields.
+		if i > 0 {
+			for _, field := range templateVar.FindAllStringSubmatch(rawURL, -1) {
+				if len(match.NamedGroups[field[1]]) == 0 {
+					return missingInput("missing request field " + field[1]), nil
+				}
+			}
+		}
 		result, err := v.tryURL(ctx, match, secret, rawURL)
 		if err != nil {
 			return result, err
@@ -83,7 +107,7 @@ func (v *HTTPValidator) tryURL(ctx context.Context, match *types.Match, secret, 
 		return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("failed to create request: %v", err)), nil
 	}
 
-	if err := v.applyAuth(req, secret); err != nil {
+	if err := v.applyAuth(req, secret, match.NamedGroups); err != nil {
 		return types.NewValidationResult(types.StatusUndetermined, 0, err.Error()), nil
 	}
 
@@ -178,32 +202,24 @@ func (v *HTTPValidator) extractSecret(match *types.Match) (string, error) {
 		return "", fmt.Errorf("secret_group not specified in validator config")
 	}
 
-	// Try named capture groups first
-	if match.NamedGroups != nil {
-		if value, ok := match.NamedGroups[groupName]; ok {
-			return string(value), nil
-		}
+	if value := match.NamedGroups[groupName]; len(value) > 0 {
+		return string(value), nil
 	}
 
 	// Fall back to positional capture groups for numeric secret_group values
 	if idx, err := strconv.Atoi(groupName); err == nil {
 		// secret_group "1" = Groups[0] (1-based index)
 		zeroIdx := idx - 1
-		if zeroIdx >= 0 && zeroIdx < len(match.Groups) {
+		if zeroIdx >= 0 && zeroIdx < len(match.Groups) && len(match.Groups[zeroIdx]) > 0 {
 			return string(match.Groups[zeroIdx]), nil
 		}
-		return "", fmt.Errorf("positional group %d out of range (have %d groups)", idx, len(match.Groups))
+		return "", missingField("missing positional group " + groupName)
 	}
 
-	// List available groups for debugging
-	available := make([]string, 0, len(match.NamedGroups))
-	for name := range match.NamedGroups {
-		available = append(available, name)
-	}
-	return "", fmt.Errorf("named group %q not found (available: %v)", groupName, available)
+	return "", missingField("missing named group " + groupName)
 }
 
-func (v *HTTPValidator) applyAuth(req *http.Request, secret string) error {
+func (v *HTTPValidator) applyAuth(req *http.Request, secret string, groups map[string][]byte) error {
 	switch v.def.HTTP.Auth.Type {
 	case "none", "":
 		// No authentication - URL itself may contain the secret (e.g., Slack webhooks)
@@ -213,7 +229,7 @@ func (v *HTTPValidator) applyAuth(req *http.Request, secret string) error {
 		req.Header.Set("Authorization", "Bearer "+secret)
 
 	case "basic":
-		username := v.def.HTTP.Auth.Username
+		username := substituteTemplateVars(v.def.HTTP.Auth.Username, groups)
 		if username == "" {
 			username = secret // Secret is the username if not specified
 		}
@@ -292,15 +308,16 @@ func (v *HTTPValidator) evaluateResponse(statusCode int, body []byte) *types.Val
 	return types.NewValidationResult(types.StatusUndetermined, 0.5, fmt.Sprintf("HTTP %d - unexpected status code", statusCode))
 }
 
-// substituteTemplateVars replaces template variables in s using named capture groups.
-// Handles all common template syntaxes: {{name}}, {{ name }}, {{.name}}, {{ .name }}
+var templateVar = regexp.MustCompile(`\{\{\s*\.?([a-zA-Z0-9_-]+)\s*\}\}`)
+
+// Expand only the original template. A capture containing another placeholder
+// is data, never an instruction to substitute a second credential.
 func substituteTemplateVars(s string, groups map[string][]byte) string {
-	for name, value := range groups {
-		val := string(value)
-		s = strings.ReplaceAll(s, "{{"+name+"}}", val)
-		s = strings.ReplaceAll(s, "{{ "+name+" }}", val)
-		s = strings.ReplaceAll(s, "{{."+name+"}}", val)
-		s = strings.ReplaceAll(s, "{{ ."+name+" }}", val)
+	if !strings.Contains(s, "{{") {
+		return s
 	}
-	return s
+	return templateVar.ReplaceAllStringFunc(s, func(field string) string {
+		name := strings.TrimPrefix(strings.TrimSpace(field[2:len(field)-2]), ".")
+		return string(groups[name])
+	})
 }

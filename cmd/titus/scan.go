@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -2148,16 +2149,23 @@ func outputSARIF(cmd *cobra.Command, s store.Store, rules []*types.Rule, matches
 	return writeSARIF(cmd.OutOrStdout(), s, rules, matches, scoreFor)
 }
 
+// A scan can validate many files in parallel. Emit each actionable warning
+// once per rule and missing prerequisite, not once per occurrence or worker.
+type cliValidator struct {
+	*validator.Engine
+	warned sync.Map
+}
+
 // initValidationEngine creates the validation engine if validation is enabled.
-func initValidationEngine() *validator.Engine {
+func initValidationEngine() *cliValidator {
 	if !scanValidate {
 		return nil
 	}
-	return validator.NewDefaultEngine(scanValidateWorkers)
+	return &cliValidator{Engine: validator.NewDefaultEngine(scanValidateWorkers)}
 }
 
 // validateMatches validates matches using the validation engine.
-func validateMatches(ctx context.Context, engine *validator.Engine, matches []*types.Match, verbose bool) {
+func validateMatches(ctx context.Context, engine *cliValidator, matches []*types.Match, verbose bool) {
 	if engine == nil || len(matches) == 0 {
 		return
 	}
@@ -2179,6 +2187,12 @@ func validateMatches(ctx context.Context, engine *validator.Engine, matches []*t
 	for i, ch := range results {
 		result := <-ch
 		matches[i].ValidationResult = result
+		if warning := validator.InputWarning(result); warning != "" {
+			key := [2]string{matches[i].RuleID, warning}
+			if _, seen := engine.warned.LoadOrStore(key, struct{}{}); !seen {
+				fmt.Fprintf(os.Stderr, "warning: %s: %s\n", types.SanitizeDisplay(key[0]), types.SanitizeDisplay(key[1]))
+			}
+		}
 		if verbose {
 			fmt.Fprintf(os.Stderr, "[validate] Result %d: rule=%s status=%s confidence=%.1f message=%s\n",
 				i+1, matches[i].RuleID, result.Status, result.Confidence, types.SanitizeDisplay(result.Message))

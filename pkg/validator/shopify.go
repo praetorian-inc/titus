@@ -47,31 +47,19 @@ func (v *ShopifyValidator) CanValidate(ruleID string) bool {
 func (v *ShopifyValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	// Extract token from named groups
 	if match.NamedGroups == nil {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			"no named capture groups in match",
-		), nil
+		return missingInput("need a Shopify token and store domain (.myshopify.com)"), nil
 	}
 
 	tokenBytes, hasToken := match.NamedGroups["token"]
 	if !hasToken || len(tokenBytes) == 0 {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			"token not found in named groups",
-		), nil
+		return missingInput("token not found in named groups"), nil
 	}
 	token := string(tokenBytes)
 
 	// Search snippet context for Shopify store domain
 	domain := v.extractDomain(match)
 	if domain == "" {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			"partial credentials: found token but store domain (.myshopify.com) not in context",
-		), nil
+		return missingInput("partial credentials: found token but store domain (.myshopify.com) not in context"), nil
 	}
 
 	// Build request to Shopify Admin API

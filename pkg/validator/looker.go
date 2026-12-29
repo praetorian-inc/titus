@@ -63,11 +63,9 @@ func (v *LookerValidator) CanValidate(ruleID string) bool {
 func (v *LookerValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	switch match.RuleID {
 	case "kingfisher.looker.1":
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			"base URL alone cannot be validated"), nil
+		return missingInput("base URL alone cannot be validated: need a client ID and secret"), nil
 	case "kingfisher.looker.2":
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			"client ID alone cannot be validated"), nil
+		return missingInput("client ID alone cannot be validated: need a Looker base URL and client secret"), nil
 	case "kingfisher.looker.3":
 		return v.validateClientSecret(ctx, match)
 	default:
@@ -78,16 +76,14 @@ func (v *LookerValidator) Validate(ctx context.Context, match *types.Match) (*ty
 func (v *LookerValidator) validateClientSecret(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	secret := extractLookerSecret(match)
 	if secret == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			"cannot extract client secret from match"), nil
+		return missingInput("cannot extract client secret from match"), nil
 	}
 
 	baseURL := v.baseURL
 	if baseURL == "" {
 		baseURL = searchSnippet(match.Snippet, lookerBaseURLPatterns)
 		if baseURL == "" {
-			return types.NewValidationResult(types.StatusUndetermined, 0,
-				"partial credentials: found client secret but no Looker base URL in context"), nil
+			return missingInput("partial credentials: found client secret but no Looker base URL in context"), nil
 		}
 
 		if !isLookerDomain(baseURL) {
@@ -104,8 +100,7 @@ func (v *LookerValidator) validateClientSecret(ctx context.Context, match *types
 
 	clientID := searchSnippet(match.Snippet, lookerClientIDPatterns)
 	if clientID == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			"partial credentials: found client secret but no client ID in context"), nil
+		return missingInput("partial credentials: found client secret but no client ID in context"), nil
 	}
 
 	loginURL := strings.TrimRight(baseURL, "/") + "/api/4.0/login"

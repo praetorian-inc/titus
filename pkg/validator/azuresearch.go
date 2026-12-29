@@ -36,7 +36,7 @@ func (v *AzureSearchValidator) CanValidate(ruleID string) bool {
 func (v *AzureSearchValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	token := extractNamedGroup(match, "token")
 	if token == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no token found in match"), nil
+		return missingInput("no token found in match"), nil
 	}
 
 	searchURL := v.overrideURL
@@ -44,7 +44,7 @@ func (v *AzureSearchValidator) Validate(ctx context.Context, match *types.Match)
 		searchURL = uniqueEndpoint(match.Snippet, azureSearchURL)
 	}
 	if searchURL == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "Azure Search URL not found or ambiguous in context"), nil
+		return missingInput("Azure Search URL not found or ambiguous in context"), nil
 	}
 
 	url := searchURL + "/docs?search=%2a&$top=0&api-version=2024-07-01"

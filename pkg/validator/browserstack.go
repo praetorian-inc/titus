@@ -45,12 +45,7 @@ func (v *BrowserStackValidator) Validate(ctx context.Context, match *types.Match
 	// Extract credentials
 	username, accessKey, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build request to BrowserStack API
@@ -107,7 +102,7 @@ func (v *BrowserStackValidator) Validate(ctx context.Context, match *types.Match
 func (v *BrowserStackValidator) extractCredentials(match *types.Match) (username, accessKey string, err error) {
 	// Extract access_key from named groups
 	if match.NamedGroups == nil {
-		return "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", fmt.Errorf("no named capture groups: need access_key and BROWSERSTACK_USERNAME")
 	}
 
 	accessKeyBytes, hasAccessKey := match.NamedGroups["access_key"]

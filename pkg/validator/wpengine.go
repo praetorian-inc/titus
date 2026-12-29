@@ -49,12 +49,7 @@ func (v *WPEngineValidator) Validate(ctx context.Context, match *types.Match) (*
 	// Extract credentials
 	accountName, apiKey, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build request to WPEngine API
@@ -107,7 +102,7 @@ func (v *WPEngineValidator) Validate(ctx context.Context, match *types.Match) (*
 func (v *WPEngineValidator) extractCredentials(match *types.Match) (accountName, apiKey string, err error) {
 	// Extract key from named groups
 	if match.NamedGroups == nil {
-		return "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", fmt.Errorf("no named capture groups: need key and account name")
 	}
 
 	keyBytes, hasKey := match.NamedGroups["key"]

@@ -68,11 +68,7 @@ func (v *KeenIOValidator) Validate(ctx context.Context, match *types.Match) (*ty
 	// Extract credentials
 	apiKey, projectID, err := v.extractCredentials(match)
 	if err != nil {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Try each endpoint in order: read → write → master.
@@ -173,7 +169,7 @@ func (v *KeenIOValidator) tryEndpoint(ctx context.Context, ep keenEndpoint, apiK
 func (v *KeenIOValidator) extractCredentials(match *types.Match) (apiKey, projectID string, err error) {
 	// Extract API key from named groups
 	if match.NamedGroups == nil {
-		return "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", fmt.Errorf("no named capture groups: need key and project ID")
 	}
 
 	apiKeyBytes, hasKey := match.NamedGroups["key"]

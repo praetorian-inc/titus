@@ -83,59 +83,66 @@ func NewEngine(workers int, validators ...Validator) *Engine {
 }
 
 // ValidateMatch validates a match using the appropriate validator.
-// Checks cache first, then finds and invokes matching validator.
+// A cached verdict applies only to the inputs used by that validator.
 func (e *Engine) ValidateMatch(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
-	// Extract secret value from match
-	secret := extractSecret(match)
-	if len(secret) == 0 {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no secret value found in match"), nil
+	v, result := e.prepare(match)
+	if result != nil {
+		return result, nil
 	}
 
-	// Check cache first
-	key := matchCacheKey(match, secret)
+	key := matchCacheKey(match, v)
 	if cached := e.cache.get(key); cached != nil {
 		return cached, nil
 	}
 
-	return e.validateSync(ctx, match, key)
+	return e.validateSync(ctx, v, match, key)
 }
 
 // ValidateUncached bounds concurrent calls without consulting or populating
 // the engine's secret cache. Use for independent requests on a warm worker.
 func (e *Engine) ValidateUncached(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
-	if len(extractSecret(match)) == 0 {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no secret value found in match"), nil
+	v, result := e.prepare(match)
+	if result != nil {
+		return result, nil
 	}
-	return e.validateSync(ctx, match, "")
+	return e.validateSync(ctx, v, match, "")
 }
 
 // CanValidate reports whether any registered validator can handle the given rule ID.
 func (e *Engine) CanValidate(ruleID string) bool {
-	for _, v := range e.validators {
-		if v.CanValidate(ruleID) {
-			return true
-		}
-	}
-	return false
+	return e.validatorFor(ruleID) != nil
 }
 
-// extractSecret extracts the secret value from a match for caching purposes.
-// Prefers named group "secret", falls back to matching snippet.
-func extractSecret(match *types.Match) []byte {
-	// Prefer the named "secret" group if available
-	if match.NamedGroups != nil {
-		if secret, ok := match.NamedGroups["secret"]; ok && len(secret) > 0 {
-			return secret
-		}
-		// Also check common alternative names
-		for _, name := range []string{"token", "key", "password", "secret_key", "api_key"} {
-			if value, ok := match.NamedGroups[name]; ok && len(value) > 0 {
-				return value
-			}
+func (e *Engine) validatorFor(ruleID string) Validator {
+	for _, v := range e.validators {
+		if v.CanValidate(ruleID) {
+			return v
 		}
 	}
-	// Fall back to matching snippet
-	return match.Snippet.Matching
+	return nil
+}
+
+// Do not require a conventional group name here. For example, a key_id
+// without a secret_key must reach AWS so it can identify the missing field.
+func (e *Engine) prepare(match *types.Match) (Validator, *types.ValidationResult) {
+	v := e.validatorFor(match.RuleID)
+	if v == nil {
+		return nil, unavailable(match.RuleID)
+	}
+	if len(match.Snippet.Matching) != 0 {
+		return v, nil
+	}
+	for _, value := range match.NamedGroups {
+		if len(value) != 0 {
+			return v, nil
+		}
+	}
+	for _, value := range match.Groups {
+		if len(value) != 0 {
+			return v, nil
+		}
+	}
+	return nil, missingInput("no secret value found in match")
 }
 
 // ValidateAsync submits a match for async validation.
@@ -143,16 +150,15 @@ func extractSecret(match *types.Match) []byte {
 func (e *Engine) ValidateAsync(ctx context.Context, match *types.Match) <-chan *types.ValidationResult {
 	result := make(chan *types.ValidationResult, 1)
 
-	// Extract secret value
-	secret := extractSecret(match)
-	if len(secret) == 0 {
-		result <- types.NewValidationResult(types.StatusUndetermined, 0, "no secret value found")
+	v, early := e.prepare(match)
+	if early != nil {
+		result <- early
 		close(result)
 		return result
 	}
 
 	// Check cache first (fast path - no goroutine needed)
-	key := matchCacheKey(match, secret)
+	key := matchCacheKey(match, v)
 	if cached := e.cache.get(key); cached != nil {
 		result <- cached
 		close(result)
@@ -179,7 +185,7 @@ func (e *Engine) ValidateAsync(ctx context.Context, match *types.Match) <-chan *
 		}
 
 		// Perform validation
-		r, _ := e.validateSync(ctx, match, key)
+		r, _ := e.validateSync(ctx, v, match, key)
 		result <- r
 	}()
 
@@ -187,31 +193,26 @@ func (e *Engine) ValidateAsync(ctx context.Context, match *types.Match) <-chan *
 }
 
 // validateSync stores the verdict only when given a cache key.
-func (e *Engine) validateSync(ctx context.Context, match *types.Match, key string) (*types.ValidationResult, error) {
-	for _, v := range e.validators {
-		if v.CanValidate(match.RuleID) {
-			// Only uncached calls need a slot here: ValidateAsync already
-			// holds one and ValidateMatch retains its synchronous contract.
-			if key == "" {
-				select {
-				case e.sem <- struct{}{}:
-					defer func() { <-e.sem }()
-				case <-ctx.Done():
-					return nil, ctx.Err()
-				}
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-			}
-			result, err := v.Validate(ctx, match)
-			if err != nil {
-				return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("validation error: %v", err)), nil
-			}
-			if key != "" {
-				e.cache.set(key, result)
-			}
-			return result, nil
+func (e *Engine) validateSync(ctx context.Context, v Validator, match *types.Match, key string) (*types.ValidationResult, error) {
+	// Only uncached calls need a slot here: ValidateAsync already holds one
+	// and ValidateMatch retains its synchronous contract.
+	if key == "" {
+		select {
+		case e.sem <- struct{}{}:
+			defer func() { <-e.sem }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 	}
-	return types.NewValidationResult(types.StatusUndetermined, 0, "no validator available"), nil
+	result, err := v.Validate(ctx, match)
+	if err != nil {
+		return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("validation error: %v", err)), nil
+	}
+	if key != "" {
+		e.cache.set(key, result)
+	}
+	return result, nil
 }

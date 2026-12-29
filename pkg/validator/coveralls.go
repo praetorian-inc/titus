@@ -42,12 +42,12 @@ func (v *CoverallsValidator) CanValidate(ruleID string) bool {
 func (v *CoverallsValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	token := extractNamedGroup(match, "token")
 	if token == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no token found in match"), nil
+		return missingInput("no token found in match"), nil
 	}
 
 	repoPath := extractCoverallsRepo(match.Snippet)
 	if repoPath == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "coveralls repo path not found in context"), nil
+		return missingInput("coveralls repo path not found in context"), nil
 	}
 
 	url := fmt.Sprintf("%s/api/v1/repos/%s", v.baseURL, repoPath)

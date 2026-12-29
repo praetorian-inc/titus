@@ -37,12 +37,7 @@ func (v *PostgresValidator) Validate(ctx context.Context, match *types.Match) (*
 	// Extract credentials from named groups
 	username, password, host, port, err := v.extractCredentials(match)
 	if err != nil {
-		// Incomplete credentials - cannot validate
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Skip localhost addresses (can't validate local-only credentials)
@@ -81,7 +76,7 @@ func (v *PostgresValidator) Validate(ctx context.Context, match *types.Match) (*
 // Returns username, password, host, port (defaults to "5432"), and error if incomplete.
 func (v *PostgresValidator) extractCredentials(match *types.Match) (username, password, host, port string, err error) {
 	if match.NamedGroups == nil {
-		return "", "", "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", "", "", fmt.Errorf("no named capture groups: need username, password and host")
 	}
 
 	// Extract username

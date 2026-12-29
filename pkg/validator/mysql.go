@@ -35,7 +35,7 @@ func (v *MySQLValidator) CanValidate(ruleID string) bool {
 func (v *MySQLValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	cfg, err := v.extractConfig(match)
 	if err != nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("cannot validate: %v", err)), nil
+		return parseFailure(err, "malformed MySQL URI"), nil
 	}
 
 	host, _ := v.extractHost(match)
@@ -67,7 +67,7 @@ func (v *MySQLValidator) Validate(ctx context.Context, match *types.Match) (*typ
 func (v *MySQLValidator) extractConfig(match *types.Match) (*mysql.Config, error) {
 	raw := v.rawURI(match)
 	if raw == "" {
-		return nil, fmt.Errorf("no MySQL URI found in match")
+		return nil, missingField("no MySQL URI found in match")
 	}
 
 	u, err := url.Parse(raw)
@@ -82,12 +82,12 @@ func (v *MySQLValidator) extractConfig(match *types.Match) (*mysql.Config, error
 	user := u.User.Username()
 	pass, _ := u.User.Password()
 	if user == "" || pass == "" {
-		return nil, fmt.Errorf("missing user or password")
+		return nil, missingField("missing user or password")
 	}
 
 	host := u.Hostname()
 	if host == "" {
-		return nil, fmt.Errorf("missing host")
+		return nil, missingField("missing host")
 	}
 	port := u.Port()
 	if port == "" {

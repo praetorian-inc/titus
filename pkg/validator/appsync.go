@@ -37,7 +37,7 @@ func (v *AppSyncValidator) CanValidate(ruleID string) bool {
 func (v *AppSyncValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	key := extractNamedGroup(match, "appsync_key")
 	if key == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no AppSync key found in match"), nil
+		return missingInput("no AppSync key found in match"), nil
 	}
 
 	endpoint := v.overrideURL
@@ -45,7 +45,7 @@ func (v *AppSyncValidator) Validate(ctx context.Context, match *types.Match) (*t
 		endpoint = uniqueEndpoint(match.Snippet, appSyncURL)
 	}
 	if endpoint == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "AppSync GraphQL endpoint not found or ambiguous in context"), nil
+		return missingInput("AppSync GraphQL endpoint not found or ambiguous in context"), nil
 	}
 
 	body := `{"query":"{ __typename }"}`

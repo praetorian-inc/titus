@@ -54,7 +54,7 @@ func (v *BucketValidator) CanValidate(id string) bool { return v.ruleIDs[id] }
 func (v *BucketValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	raw := extractNamedGroup(match, "bucket_url")
 	if raw == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no bucket URL found in match"), nil
+		return missingInput("no bucket URL found in match"), nil
 	}
 
 	// Normalise to path-style so dotted bucket names don't break TLS.

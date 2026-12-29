@@ -4,6 +4,8 @@ import (
 	"context"
 	"io"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -50,7 +52,7 @@ func TestValidateMatches_VerboseSanitizesMessage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			engine := validator.NewEngine(1, messageValidator{message: tt.message})
+			engine := &cliValidator{Engine: validator.NewEngine(1, messageValidator{message: tt.message})}
 			m := &types.Match{RuleID: "np.test.1", Snippet: types.Snippet{Matching: []byte("tok_" + tt.name)}}
 
 			stderr := captureStderr(t, func() {
@@ -63,4 +65,27 @@ func TestValidateMatches_VerboseSanitizesMessage(t *testing.T) {
 			assert.Contains(t, stderr, tt.want+"\n")
 		})
 	}
+}
+
+func TestValidateMatchesWarnsOnceAcrossWorkers(t *testing.T) {
+	engine := &cliValidator{Engine: validator.NewEngine(2, validator.NewAWSValidator())}
+	ctx := t.Context()
+	stderr := captureStderr(t, func() {
+		var workers sync.WaitGroup
+		for range 8 {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				m := &types.Match{RuleID: "np.aws.1", NamedGroups: map[string][]byte{"key_id": []byte("do-not-log")}}
+				validateMatches(ctx, engine, []*types.Match{m}, false)
+			}()
+		}
+		workers.Wait()
+		validateMatches(ctx, engine, []*types.Match{{RuleID: "unknown"}}, false)
+	})
+	assert.Equal(t, 1, strings.Count(stderr, "warning:"))
+	assert.Contains(t, stderr, "np.aws.1")
+	assert.Contains(t, stderr, "secret_key")
+	assert.NotContains(t, stderr, "do-not-log")
+	assert.NotContains(t, stderr, "unknown")
 }

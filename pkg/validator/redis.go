@@ -36,7 +36,7 @@ func (v *RedisValidator) CanValidate(ruleID string) bool {
 func (v *RedisValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	password, host, port, useTLS, err := v.extractCredentials(match)
 	if err != nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("cannot validate: %v", err)), nil
+		return missingInput(err.Error()), nil
 	}
 
 	if isLocalhost(host) {
@@ -72,7 +72,7 @@ func (v *RedisValidator) Validate(ctx context.Context, match *types.Match) (*typ
 
 func (v *RedisValidator) extractCredentials(match *types.Match) (password, host, port string, useTLS bool, err error) {
 	if match.NamedGroups == nil {
-		return "", "", "", false, fmt.Errorf("no named capture groups")
+		return "", "", "", false, fmt.Errorf("no named capture groups: need password and host")
 	}
 	pw, ok := match.NamedGroups["password"]
 	if !ok || len(pw) == 0 {

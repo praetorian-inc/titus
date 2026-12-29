@@ -61,12 +61,12 @@ func (v *MattermostValidator) Validate(ctx context.Context, match *types.Match) 
 // A 400 response means the webhook exists (valid but missing payload text).
 func (v *MattermostValidator) validateWebhook(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	if match.NamedGroups == nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no named capture groups in match"), nil
+		return missingInput("need the Mattermost webhook URL"), nil
 	}
 
 	webhookBytes, ok := match.NamedGroups["webhook"]
 	if !ok || len(webhookBytes) == 0 {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "webhook URL not found in named groups"), nil
+		return missingInput("webhook URL not found in named groups"), nil
 	}
 	webhookURL := string(webhookBytes)
 
@@ -98,19 +98,19 @@ func (v *MattermostValidator) validateWebhook(ctx context.Context, match *types.
 // validateAccessToken validates a Mattermost access token by calling /api/v4/users/me.
 func (v *MattermostValidator) validateAccessToken(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	if match.NamedGroups == nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no named capture groups in match"), nil
+		return missingInput("need a Mattermost token and instance URL"), nil
 	}
 
 	tokenBytes, ok := match.NamedGroups["token"]
 	if !ok || len(tokenBytes) == 0 {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "token not found in named groups"), nil
+		return missingInput("token not found in named groups"), nil
 	}
 	token := string(tokenBytes)
 
 	// Search snippet context for a Mattermost instance URL
 	baseURL := v.extractURL(match)
 	if baseURL == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "partial credentials: found token but Mattermost instance URL not in context"), nil
+		return missingInput("partial credentials: found token but Mattermost instance URL not in context"), nil
 	}
 
 	// Strip trailing slashes and any existing /api/v4 path

@@ -96,7 +96,7 @@ func runAnalyze(cmd *cobra.Command, args []string) error {
 
 	ctx := context.Background()
 
-	valEngine := validator.NewDefaultEngine(analyzeValidateWorkers)
+	valEngine := &cliValidator{Engine: validator.NewDefaultEngine(analyzeValidateWorkers)}
 	validateMatches(ctx, valEngine, matches, verbose)
 
 	scorers, err := scoring.AllBuiltinScorers()

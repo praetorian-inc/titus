@@ -51,12 +51,7 @@ func (v *HelpScoutValidator) Validate(ctx context.Context, match *types.Match) (
 	// Extract credentials
 	clientID, clientSecret, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build request to Help Scout OAuth2 token endpoint
@@ -110,7 +105,7 @@ func (v *HelpScoutValidator) Validate(ctx context.Context, match *types.Match) (
 func (v *HelpScoutValidator) extractCredentials(match *types.Match) (clientID, clientSecret string, err error) {
 	// Extract secret from named groups
 	if match.NamedGroups == nil {
-		return "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", fmt.Errorf("no named capture groups: need secret and client_id")
 	}
 
 	secretBytes, hasSecret := match.NamedGroups["secret"]

@@ -37,7 +37,7 @@ func (v *SentryDSNValidator) CanValidate(ruleID string) bool {
 func (v *SentryDSNValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	dsn, err := v.parseDSN(match)
 	if err != nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("cannot validate: %v", err)), nil
+		return parseFailure(err, "malformed Sentry DSN"), nil
 	}
 
 	if isLocalhost(dsn.host) {
@@ -86,7 +86,7 @@ type sentryDSN struct {
 
 func (v *SentryDSNValidator) parseDSN(match *types.Match) (*sentryDSN, error) {
 	if len(match.Groups) == 0 {
-		return nil, fmt.Errorf("no DSN found in match")
+		return nil, missingField("no DSN found in match")
 	}
 
 	raw := string(match.Groups[0])
@@ -101,17 +101,17 @@ func (v *SentryDSNValidator) parseDSN(match *types.Match) (*sentryDSN, error) {
 
 	key := u.User.Username()
 	if key == "" {
-		return nil, fmt.Errorf("no key in DSN")
+		return nil, missingField("no key in DSN")
 	}
 
 	host := u.Hostname()
 	if host == "" {
-		return nil, fmt.Errorf("no host in DSN")
+		return nil, missingField("no host in DSN")
 	}
 
 	projectID := strings.TrimPrefix(u.Path, "/")
 	if projectID == "" {
-		return nil, fmt.Errorf("no project ID in DSN")
+		return nil, missingField("no project ID in DSN")
 	}
 
 	return &sentryDSN{

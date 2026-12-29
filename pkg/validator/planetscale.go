@@ -38,12 +38,12 @@ func (v *PlanetScaleValidator) CanValidate(ruleID string) bool {
 func (v *PlanetScaleValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	token := extractNamedGroup(match)
 	if token == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no token found in match"), nil
+		return missingInput("no token found in match"), nil
 	}
 
 	username := extractPlanetScaleUsername(match.Snippet)
 	if username == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "PlanetScale service token ID not found in context"), nil
+		return missingInput("PlanetScale service token ID not found in context"), nil
 	}
 
 	apiURL := "https://api.planetscale.com/v1/user"

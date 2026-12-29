@@ -48,11 +48,7 @@ func (v *RabbitMQValidator) CanValidate(ruleID string) bool {
 func (v *RabbitMQValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	user, password, host, err := v.extractCredentials(match)
 	if err != nil {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	if isLocalhost(host) || isExampleHost(host) {
@@ -110,7 +106,7 @@ func (v *RabbitMQValidator) Validate(ctx context.Context, match *types.Match) (*
 // extractCredentials extracts user, password, and host from named capture groups.
 func (v *RabbitMQValidator) extractCredentials(match *types.Match) (user, password, host string, err error) {
 	if match.NamedGroups == nil {
-		return "", "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", "", fmt.Errorf("no named capture groups: need user, password and host")
 	}
 
 	userBytes, hasUser := match.NamedGroups["user"]
