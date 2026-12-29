@@ -15,8 +15,7 @@ import (
 // lowercase-UUID private key. Every pattern requires mongodb/atlas or an
 // explicit public-key label: [a-z]{8} alone matches ordinary prose.
 //
-// The third form covers `curl --user "{PUBLIC}:{PRIVATE}" --digest`, which is
-// how the Atlas documentation demonstrates every API call.
+// The third form captures the username of a curl request in --digest mode.
 var publicKeyPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:mongodb|atlas)[_\-.]?(?:public|pub)(?:[_\-.]?key)?\s*[=:]\s*["']?([a-z]{8})\b`),
 	regexp.MustCompile(`(?i)\bpublic[_\-.]?key\s*[=:]\s*["']?([a-z]{8})\b`),
