@@ -61,6 +61,11 @@ func NewCore(rulesJSON string, logger DebugLogger) (*Core, error) {
 			logger.Log("JSON unmarshal failed: %v", err)
 			return nil, err
 		}
+		for _, r := range rules {
+			if err := rule.ValidateRequirementTargets(r); err != nil {
+				return nil, err
+			}
+		}
 		logger.Log("Parsed %d custom rules", len(rules))
 	}
 

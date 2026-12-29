@@ -22,6 +22,10 @@ type PatternRequirements struct {
 
 	// IgnoreIfMatches matches a placeholder shape against the whole capture.
 	IgnoreIfMatches *CapturePattern `json:"ignore_if_matches,omitempty"`
+
+	// ByCapture contains additional checks on specific named groups. An
+	// absent optional group never falls back to a different capture.
+	ByCapture map[string]*PatternRequirements `json:"by_capture,omitempty"`
 }
 
 // CapturePattern compiles a whole-capture filter for both YAML and JSON rules.
