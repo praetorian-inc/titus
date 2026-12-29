@@ -47,6 +47,7 @@ func NewDefaultEngine(workers int) *Engine {
 	validators = append(validators, NewAzureSearchValidator())
 	validators = append(validators, NewAppSyncValidator())
 	validators = append(validators, NewPlanetScaleValidator())
+	validators = append(validators, NewS3Validator())
 
 	// Embedded YAML validators
 	embedded, err := LoadEmbeddedValidators()
