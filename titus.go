@@ -556,7 +556,7 @@ func createValidationEngine(workers int) *validator.Engine {
 	return validator.NewDefaultEngine(workers)
 }
 
-// LoadRulesFromFile loads detection rules from a YAML file.
+// LoadRulesFromFile loads every detection rule from one YAML file.
 // Use this with WithRules to create a scanner with custom rules.
 //
 // Example:
@@ -567,12 +567,7 @@ func createValidationEngine(workers int) *validator.Engine {
 //	}
 //	scanner, err := titus.NewScanner(titus.WithRules(rules))
 func LoadRulesFromFile(path string) ([]*Rule, error) {
-	loader := rule.NewLoader()
-	r, err := loader.LoadRuleFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return []*Rule{r}, nil
+	return rule.NewLoader().LoadRulesFromFileMulti(path)
 }
 
 // LoadBuiltinRules returns the full catalog, including noisy rules.

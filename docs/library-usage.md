@@ -101,16 +101,32 @@ for _, match := range matches {
 
 ### Custom Rules
 
-Use your own detection rules:
+`LoadRulesFromFile` accepts one or more rules in a YAML `rules` list. For
+example, save the following as `custom-rules.yaml`:
+
+```yaml
+rules:
+  - name: Widget production token
+    id: widget.prod
+    pattern: '\b(?P<token>widget_prod_[A-Za-z0-9]{16})\b'
+    base_score: 80
+  - name: Widget development token
+    id: widget.dev
+    pattern: '\b(?P<token>widget_dev_[A-Za-z0-9]{16})\b'
+    base_score: 40
+```
 
 ```go
-// Load rules from a YAML file
-rules, err := titus.LoadRulesFromFile("/path/to/custom-rules.yaml")
+rules, err := titus.LoadRulesFromFile("custom-rules.yaml")
 if err != nil {
     log.Fatal(err)
 }
 
 scanner, err := titus.NewScanner(titus.WithRules(rules))
+if err != nil {
+    log.Fatal(err)
+}
+defer scanner.Close()
 ```
 
 To exclude documented placeholders without suppressing lookalikes, list them
@@ -379,7 +395,7 @@ scanner, _ := titus.NewScanner(titus.WithRules(cloudRules))
 |----------|-------------|
 | `NewScanner(opts...)` | Create a new scanner with options |
 | `LoadBuiltinRules()` | Load all builtin detection rules |
-| `LoadRulesFromFile(path)` | Load rules from a YAML file |
+| `LoadRulesFromFile(path)` | Load all rules from one YAML file |
 
 ### Scanner Methods
 

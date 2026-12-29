@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/praetorian-inc/titus"
 	"github.com/praetorian-inc/titus/pkg/scoring"
 	"github.com/praetorian-inc/titus/pkg/types"
 	"github.com/stretchr/testify/require"
@@ -32,6 +33,28 @@ func TestDocumentedPrograms(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDocumentedCustomRules(t *testing.T) {
+	doc, err := os.ReadFile("docs/library-usage.md")
+	require.NoError(t, err)
+	block := regexp.MustCompile("(?ms)^```yaml\\r?\\n(rules:.*?)^```\\r?$").FindSubmatch(doc)
+	require.NotEmpty(t, block, "missing custom rule example")
+	path := filepath.Join(t.TempDir(), "custom-rules.yaml")
+	require.NoError(t, os.WriteFile(path, block[1], 0o600))
+	rules, err := titus.LoadRulesFromFile(path)
+	require.NoError(t, err)
+	scanner, err := titus.NewScanner(titus.WithRules(rules))
+	require.NoError(t, err)
+	defer scanner.Close()
+
+	matches, err := scanner.ScanString("widget_prod_a9Zb2XCq84VMs371 widget_dev_9g5Hj38cLpAtsM41")
+	require.NoError(t, err)
+	var ids []string
+	for _, m := range matches {
+		ids = append(ids, m.RuleID)
+	}
+	require.ElementsMatch(t, []string{"widget.prod", "widget.dev"}, ids)
 }
 
 func TestDocumentedScorer(t *testing.T) {
