@@ -19,8 +19,8 @@ func (c *atlasOrgOwnerCondition) Evaluate(ctx context.Context, m *types.Match) (
 	if m == nil {
 		return false, nil
 	}
-	client := atlas.ClientFromMatch(ctx, m, c.clientFactory)
-	if client == nil {
+	client, err := atlas.ClientFromMatch(ctx, m, c.clientFactory)
+	if err != nil || client == nil {
 		return false, nil
 	}
 	orgs, err := client.ListOrgs(ctx)
@@ -49,8 +49,8 @@ func (c *atlasProjectReadOnlyCondition) Evaluate(ctx context.Context, m *types.M
 	if m == nil {
 		return false, nil
 	}
-	client := atlas.ClientFromMatch(ctx, m, c.clientFactory)
-	if client == nil {
+	client, err := atlas.ClientFromMatch(ctx, m, c.clientFactory)
+	if err != nil || client == nil {
 		return false, nil
 	}
 	projects, err := client.ListProjects(ctx)
@@ -82,7 +82,7 @@ func isAtlasReadOnlyProjectRole(role string) bool {
 // MongoDBAtlasGoScorer returns a *Scorer targeting MongoDB Atlas API key rules.
 //
 // Targets kingfisher.mongodb.1 (API key pair, digest auth) and
-// kingfisher.mongodb.4 (service account token, bearer auth).
+// kingfisher.mongodb.4 (service account, OAuth client credentials).
 func MongoDBAtlasGoScorer() *Scorer {
 	return &Scorer{
 		Name:    "mongodb-atlas-scope",
