@@ -155,6 +155,25 @@ func luhnSum(digits []byte) int {
 	return sum
 }
 
+func passesCaptureRequirements(m *types.Match, secret []byte, req *types.PatternRequirements) bool {
+	if req == nil {
+		return true
+	}
+	// Legacy PEM rules check the whole block, not the entropy capture.
+	if !passesPatternRequirements(secret, req) ||
+		(req.IgnorePEMSHA256 != "" && matchesPEMDigest(m.Snippet.Matching, req.IgnorePEMSHA256)) {
+		return false
+	}
+	for name, checks := range req.ByCapture {
+		value, present := m.NamedGroups[name]
+		if !present || checks == nil || !passesPatternRequirements(value, checks) ||
+			(checks.IgnorePEMSHA256 != "" && matchesPEMDigest(value, checks.IgnorePEMSHA256)) {
+			return false
+		}
+	}
+	return true
+}
+
 // filterMatches iterates matches, looks up each rule, applies entropy and
 // pattern_requirements checks, and returns only the passing matches.
 func filterMatches(matches []*types.Match, rules map[string]*types.Rule) []*types.Match {
@@ -176,13 +195,7 @@ func filterMatches(matches []*types.Match, rules map[string]*types.Rule) []*type
 		if !passesEntropyCheck(secret, rule.MinEntropy) {
 			continue
 		}
-		if !passesPatternRequirements(secret, rule.PatternRequirements) {
-			continue
-		}
-		// PEM detectors capture different portions of the block. Compare the
-		// whole matched block, not the rule-specific entropy capture.
-		if req := rule.PatternRequirements; req != nil && req.IgnorePEMSHA256 != "" &&
-			matchesPEMDigest(m.Snippet.Matching, req.IgnorePEMSHA256) {
+		if !passesCaptureRequirements(m, secret, rule.PatternRequirements) {
 			continue
 		}
 
