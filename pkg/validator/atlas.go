@@ -2,19 +2,14 @@ package validator
 
 import (
 	"context"
-	"fmt"
-	"strings"
+	"errors"
 
 	"github.com/praetorian-inc/titus/pkg/atlas"
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
-// AtlasValidator checks whether MongoDB Atlas API key pairs are valid by
-// calling the Atlas Admin API with digest auth (kingfisher.mongodb.1).
-//
-// kingfisher.mongodb.4 (service account tokens) is not yet supported:
-// those require an OAuth client-credentials exchange that needs the
-// client ID paired from a separate rule.
+// AtlasValidator checks API key pairs (Digest) and service accounts (OAuth)
+// against the Atlas Admin API's list-projects endpoint.
 type AtlasValidator struct {
 	clientFactory atlas.ClientFactory
 }
@@ -30,27 +25,28 @@ func NewAtlasValidatorWithFactory(factory atlas.ClientFactory) *AtlasValidator {
 func (v *AtlasValidator) Name() string { return "atlas" }
 
 func (v *AtlasValidator) CanValidate(ruleID string) bool {
-	switch ruleID {
-	case "kingfisher.mongodb.1":
-		return true
-	}
-	return false
+	return ruleID == "kingfisher.mongodb.1" || ruleID == "kingfisher.mongodb.4"
 }
 
 func (v *AtlasValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
-	client := atlas.ClientFromMatch(ctx, match, v.clientFactory)
-	if client == nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot extract Atlas API credentials"), nil
+	client, err := atlas.ClientFromMatch(ctx, match, v.clientFactory)
+	if err == nil {
+		if client == nil {
+			message := "cannot extract Atlas credentials: need a public and private API key"
+			if match != nil && match.RuleID == "kingfisher.mongodb.4" {
+				message = "cannot extract Atlas credentials: need one service account client ID (mdb_sa_id_) and its secret"
+			}
+			return types.NewValidationResult(types.StatusUndetermined, 0, message), nil
+		}
+		_, err = client.ListProjects(ctx)
 	}
-
-	_, err := client.ListProjects(ctx)
 	if err == nil {
 		return types.NewValidationResult(types.StatusValid, 1.0, "valid Atlas API credentials"), nil
 	}
 
-	if strings.Contains(err.Error(), "HTTP 401") {
+	if errors.Is(err, atlas.ErrUnauthorized) {
 		return types.NewValidationResult(types.StatusInvalid, 1.0, "Atlas API credentials rejected"), nil
 	}
 
-	return types.NewValidationResult(types.StatusUndetermined, 0.5, fmt.Sprintf("Atlas API error: %v", err)), nil
+	return types.NewValidationResult(types.StatusUndetermined, 0.5, "Atlas API could not confirm credentials"), nil
 }

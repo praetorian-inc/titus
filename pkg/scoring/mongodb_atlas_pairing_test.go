@@ -78,11 +78,12 @@ func TestBuiltinAtlasScorer_DigestModifierGetsCredentials(t *testing.T) {
 	m := atlasMatch("ATLAS_PUBLIC_KEY=yhltsvan\nATLAS_PRIVATE_KEY=", atlasPriv, "\n")
 
 	var gotAuth, gotPub, gotPriv string
-	client := atlas.ClientFromMatch(context.Background(), m,
+	client, err := atlas.ClientFromMatch(context.Background(), m,
 		func(_ context.Context, authType string, creds map[string]string) (atlas.API, error) {
 			gotAuth, gotPub, gotPriv = authType, creds["publicKey"], creds["privateKey"]
 			return stubAtlasAPI{}, nil
 		})
+	require.NoError(t, err)
 
 	require.NotNil(t, client, "digest path must produce a client; nil means credentials were never assembled")
 	assert.Equal(t, "digest", gotAuth)

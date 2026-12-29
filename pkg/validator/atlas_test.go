@@ -46,7 +46,7 @@ func TestAtlasValidator_Identity(t *testing.T) {
 	v := NewAtlasValidator()
 	assert.Equal(t, "atlas", v.Name())
 	assert.True(t, v.CanValidate("kingfisher.mongodb.1"))
-	assert.False(t, v.CanValidate("kingfisher.mongodb.4"))
+	assert.True(t, v.CanValidate("kingfisher.mongodb.4"))
 	assert.False(t, v.CanValidate("kingfisher.mongodb.2"))
 	assert.False(t, v.CanValidate("kingfisher.mongodb.3"))
 	assert.False(t, v.CanValidate("np.mongodb.1"))
@@ -64,7 +64,7 @@ func TestAtlasValidator_ValidDigestCredentials(t *testing.T) {
 
 func TestAtlasValidator_InvalidCredentials(t *testing.T) {
 	v := NewAtlasValidatorWithFactory(atlasFactory(&mockAtlasClient{
-		projectsErr: fmt.Errorf("atlas: HTTP 401"),
+		projectsErr: fmt.Errorf("projects: %w", atlas.ErrUnauthorized),
 	}))
 	result, err := v.Validate(context.Background(), atlasDigestMatch())
 	require.NoError(t, err)
@@ -74,11 +74,12 @@ func TestAtlasValidator_InvalidCredentials(t *testing.T) {
 
 func TestAtlasValidator_NetworkError(t *testing.T) {
 	v := NewAtlasValidatorWithFactory(atlasFactory(&mockAtlasClient{
-		projectsErr: fmt.Errorf("dial tcp: connection refused"),
+		projectsErr: fmt.Errorf("proxy declined HTTP 401: sensitive diagnostic"),
 	}))
 	result, err := v.Validate(context.Background(), atlasDigestMatch())
 	require.NoError(t, err)
 	assert.Equal(t, types.StatusUndetermined, result.Status)
+	assert.NotContains(t, result.Message, "sensitive diagnostic")
 }
 
 func TestAtlasValidator_MissingCredentials(t *testing.T) {
@@ -94,5 +95,43 @@ func TestAtlasValidator_MissingCredentials(t *testing.T) {
 func TestAtlasValidator_DefaultEngineRegisters(t *testing.T) {
 	e := NewDefaultEngine(1)
 	assert.True(t, e.CanValidate("kingfisher.mongodb.1"))
-	assert.False(t, e.CanValidate("kingfisher.mongodb.4"))
+	assert.True(t, e.CanValidate("kingfisher.mongodb.4"))
+}
+
+func TestAtlasServiceAccountContext(t *testing.T) {
+	const secret = "mdb_sa_sk_synthetic"
+	m := &types.Match{RuleID: "kingfisher.mongodb.4", Snippet: types.Snippet{Matching: []byte(secret)}}
+	calls := 0
+	engine := NewEngine(1, NewAtlasValidatorWithFactory(func(_ context.Context, method string, creds map[string]string) (atlas.API, error) {
+		calls++
+		assert.Equal(t, "service-account", method)
+		assert.Equal(t, secret, creds["clientSecret"])
+		if creds["clientID"] == "mdb_sa_id_rejected" {
+			return nil, atlas.ErrUnauthorized
+		}
+		assert.Equal(t, "mdb_sa_id_example", creds["clientID"])
+		return &mockAtlasClient{}, nil
+	}))
+	result := <-engine.ValidateAsync(t.Context(), m)
+	require.Equal(t, types.StatusUndetermined, result.Status)
+	require.Contains(t, result.Message, "client ID")
+	require.NotContains(t, result.Message, secret)
+	require.Zero(t, calls)
+
+	m.Snippet.Before = []byte("mdb_sa_id_example\n")
+	m.Snippet.After = []byte("\nmdb_sa_id_example")
+	result, err := engine.ValidateMatch(t.Context(), m)
+	require.NoError(t, err)
+	require.Equal(t, types.StatusValid, result.Status)
+	require.Equal(t, 1, calls)
+
+	m.Snippet.After = []byte("\nmdb_sa_id_rejected")
+	result = <-engine.ValidateAsync(t.Context(), m)
+	require.Equal(t, types.StatusUndetermined, result.Status)
+	require.Equal(t, 1, calls, "do not guess between accounts")
+
+	m.Snippet.Before = nil
+	result = <-engine.ValidateAsync(t.Context(), m)
+	require.Equal(t, types.StatusInvalid, result.Status)
+	require.Equal(t, 2, calls)
 }

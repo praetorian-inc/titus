@@ -63,9 +63,9 @@ func ExtractDigestCredentials(m *types.Match) (pubKey, privKey string, ok bool) 
 	ctx = append(ctx, m.Snippet.Matching...)
 	ctx = append(ctx, m.Snippet.After...)
 
-	privPos := bytes.Index(ctx, []byte(priv))
-	if privPos < 0 {
-		privPos = len(m.Snippet.Before)
+	privPos := len(m.Snippet.Before)
+	if i := bytes.Index(m.Snippet.Matching, []byte(priv)); i >= 0 {
+		privPos += i
 	}
 
 	best, bestDist := "", -1
@@ -90,25 +90,31 @@ func ExtractDigestCredentials(m *types.Match) (pubKey, privKey string, ok bool) 
 	return best, priv, true
 }
 
-// ExtractServiceAccountToken extracts the bearer token used for
-// kingfisher.mongodb.4 authentication.
-func ExtractServiceAccountToken(m *types.Match) (token string, ok bool) {
-	if m == nil {
-		return "", false
+var serviceAccountID = regexp.MustCompile(`\bmdb_sa_id_[A-Za-z0-9_-]+`)
+
+// ExtractServiceAccountCredentials pairs a matched secret only with a unique
+// client ID. Repeated references to the same ID are unambiguous.
+func ExtractServiceAccountCredentials(m *types.Match) (id, secret string, ok bool) {
+	if m == nil || !bytes.HasPrefix(m.Snippet.Matching, []byte("mdb_sa_sk_")) {
+		return "", "", false
 	}
-	tok := m.Snippet.Matching
-	if len(tok) == 0 {
-		return "", false
+	for _, part := range [][]byte{m.Snippet.Before, m.Snippet.After} {
+		for _, candidate := range serviceAccountID.FindAll(part, -1) {
+			if id != "" && id != string(candidate) {
+				return "", "", false
+			}
+			id = string(candidate)
+		}
 	}
-	return string(tok), true
+	return id, string(m.Snippet.Matching), id != ""
 }
 
 // ClientFromMatch selects the auth strategy based on m.RuleID, extracts
-// credentials, and creates a client via the given factory. Returns nil on
-// any credential extraction failure.
-func ClientFromMatch(ctx context.Context, m *types.Match, factory ClientFactory) API {
+// credentials, and creates a client via the given factory. A nil client with no
+// error means there were insufficient credentials to attempt authentication.
+func ClientFromMatch(ctx context.Context, m *types.Match, factory ClientFactory) (API, error) {
 	if m == nil {
-		return nil
+		return nil, nil
 	}
 	if factory == nil {
 		factory = DefaultClientFactory
@@ -117,29 +123,22 @@ func ClientFromMatch(ctx context.Context, m *types.Match, factory ClientFactory)
 	case "kingfisher.mongodb.1":
 		pub, priv, ok := ExtractDigestCredentials(m)
 		if !ok {
-			return nil
+			return nil, nil
 		}
-		client, err := factory(ctx, "digest", map[string]string{
+		return factory(ctx, "digest", map[string]string{
 			"publicKey":  pub,
 			"privateKey": priv,
 		})
-		if err != nil {
-			return nil
-		}
-		return client
 	case "kingfisher.mongodb.4":
-		tok, ok := ExtractServiceAccountToken(m)
+		id, secret, ok := ExtractServiceAccountCredentials(m)
 		if !ok {
-			return nil
+			return nil, nil
 		}
-		client, err := factory(ctx, "bearer", map[string]string{
-			"token": tok,
+		return factory(ctx, "service-account", map[string]string{
+			"clientID":     id,
+			"clientSecret": secret,
 		})
-		if err != nil {
-			return nil
-		}
-		return client
 	default:
-		return nil
+		return nil, nil
 	}
 }

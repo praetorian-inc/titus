@@ -5,6 +5,7 @@ import (
 	"crypto/md5" // #nosec G501 -- MD5 is required by HTTP Digest authentication (RFC 7616); not used as a cryptographic primitive.
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,7 +15,22 @@ import (
 
 const BaseURL = "https://cloud.mongodb.com"
 
-var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
+// ErrUnauthorized denotes a rejected credential, not the initial Digest challenge.
+var ErrUnauthorized = errors.New("atlas: credentials rejected")
+
+var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: stopRedirect}
+
+func stopRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+func atlasHTTPClient(c *http.Client) *http.Client {
+	if c == nil {
+		return defaultHTTPClient
+	}
+	// Never replay credentials to a redirect target or change the caller's policy.
+	clone := *c
+	clone.CheckRedirect = stopRedirect
+	return &clone
+}
 
 // API is the MongoDB Atlas API operation subset used by scorers and validators.
 type API interface {
@@ -39,7 +55,7 @@ type ProjectMembership struct {
 type ClientFactory func(ctx context.Context, authType string, credentials map[string]string) (API, error)
 
 // DefaultClientFactory creates a Client with the default HTTP client.
-func DefaultClientFactory(_ context.Context, authType string, creds map[string]string) (API, error) {
+func DefaultClientFactory(ctx context.Context, authType string, creds map[string]string) (API, error) {
 	switch authType {
 	case "digest":
 		pub, ok1 := creds["publicKey"]
@@ -48,12 +64,16 @@ func DefaultClientFactory(_ context.Context, authType string, creds map[string]s
 			return nil, fmt.Errorf("atlas digest: missing publicKey or privateKey")
 		}
 		return NewDigestClient(pub, priv, nil), nil
-	case "bearer":
-		tok, ok := creds["token"]
-		if !ok || tok == "" {
-			return nil, fmt.Errorf("atlas bearer: missing token")
+	case "service-account":
+		id, secret := creds["clientID"], creds["clientSecret"]
+		if id == "" || secret == "" {
+			return nil, errors.New("atlas: missing service account ID or secret")
 		}
-		return NewBearerClient(tok, nil), nil
+		token, err := exchangeToken(ctx, defaultHTTPClient, id, secret)
+		if err != nil {
+			return nil, err
+		}
+		return NewBearerClient(token, nil), nil
 	default:
 		return nil, fmt.Errorf("atlas: unknown authType %q", authType)
 	}
@@ -70,9 +90,7 @@ type Client struct {
 
 // NewDigestClient creates a client that authenticates with an Atlas API key pair.
 func NewDigestClient(publicKey, privateKey string, httpClient *http.Client) *Client {
-	if httpClient == nil {
-		httpClient = defaultHTTPClient
-	}
+	httpClient = atlasHTTPClient(httpClient)
 	return &Client{
 		httpClient: httpClient,
 		authType:   "digest",
@@ -81,16 +99,47 @@ func NewDigestClient(publicKey, privateKey string, httpClient *http.Client) *Cli
 	}
 }
 
-// NewBearerClient creates a client that authenticates with a service account token.
+// NewBearerClient requires an OAuth access token, never a service account secret.
 func NewBearerClient(token string, httpClient *http.Client) *Client {
-	if httpClient == nil {
-		httpClient = defaultHTTPClient
-	}
+	httpClient = atlasHTTPClient(httpClient)
 	return &Client{
 		httpClient: httpClient,
 		authType:   "bearer",
 		token:      token,
 	}
+}
+
+func exchangeToken(ctx context.Context, client *http.Client, id, secret string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, BaseURL+"/api/oauth/token", strings.NewReader("grant_type=client_credentials"))
+	if err != nil {
+		return "", err
+	}
+	req.SetBasicAuth(id, secret)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return "", ErrUnauthorized
+	}
+	var data struct {
+		AccessToken string `json:"access_token"`
+		TokenType   string `json:"token_type"`
+		Error       string `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&data); err != nil {
+		return "", errors.New("atlas: malformed token response")
+	}
+	if resp.StatusCode == http.StatusBadRequest && data.Error == "invalid_client" {
+		return "", ErrUnauthorized
+	}
+	if resp.StatusCode != http.StatusOK || !strings.EqualFold(data.TokenType, "bearer") || data.AccessToken == "" || data.Error != "" {
+		return "", errors.New("atlas: token exchange failed")
+	}
+	return data.AccessToken, nil
 }
 
 func (c *Client) get(ctx context.Context, path string, dest interface{}) error {
@@ -112,12 +161,19 @@ func (c *Client) bearerGet(ctx context.Context, url string, dest interface{}) er
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/vnd.atlas.2023-02-01+json")
+	return c.doAuthenticated(req, dest)
+}
+
+func (c *Client) doAuthenticated(req *http.Request, dest any) error {
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	if resp.StatusCode == http.StatusUnauthorized {
+		return ErrUnauthorized
+	}
+	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("atlas: HTTP %d", resp.StatusCode)
 	}
 	return json.NewDecoder(resp.Body).Decode(dest)
@@ -152,15 +208,7 @@ func (c *Client) digestGet(ctx context.Context, url string, dest interface{}) er
 	}
 	req2.Header.Set("Authorization", authHeader)
 	req2.Header.Set("Accept", "application/vnd.atlas.2023-02-01+json")
-	resp2, err := c.httpClient.Do(req2)
-	if err != nil {
-		return err
-	}
-	defer resp2.Body.Close()
-	if resp2.StatusCode < 200 || resp2.StatusCode >= 300 {
-		return fmt.Errorf("atlas: HTTP %d", resp2.StatusCode)
-	}
-	return json.NewDecoder(resp2.Body).Decode(dest)
+	return c.doAuthenticated(req2, dest)
 }
 
 // BuildDigestAuthHeader constructs a Digest Authorization header value.
