@@ -41,6 +41,7 @@ func NewDefaultEngine(workers int) *Engine {
 	validators = append(validators, NewConfluentValidator())
 	validators = append(validators, NewLookerValidator())
 	validators = append(validators, NewGCPValidator())
+	validators = append(validators, NewGCSValidator())
 	validators = append(validators, NewFreshdeskValidator())
 	validators = append(validators, NewHashiCorpValidator())
 	validators = append(validators, NewCoverallsValidator())
@@ -48,7 +49,6 @@ func NewDefaultEngine(workers int) *Engine {
 	validators = append(validators, NewAppSyncValidator())
 	validators = append(validators, NewPlanetScaleValidator())
 	validators = append(validators, NewS3Validator())
-	validators = append(validators, NewGCSValidator())
 
 	// Embedded YAML validators
 	embedded, err := LoadEmbeddedValidators()
