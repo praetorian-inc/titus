@@ -9,10 +9,12 @@ import (
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
-// AtlasValidator checks whether MongoDB Atlas API credentials are valid by
-// calling the Atlas Admin API. Handles both API key pairs (digest auth,
-// kingfisher.mongodb.1) and service account tokens (bearer auth,
-// kingfisher.mongodb.4).
+// AtlasValidator checks whether MongoDB Atlas API key pairs are valid by
+// calling the Atlas Admin API with digest auth (kingfisher.mongodb.1).
+//
+// kingfisher.mongodb.4 (service account tokens) is not yet supported:
+// those require an OAuth client-credentials exchange that needs the
+// client ID paired from a separate rule.
 type AtlasValidator struct {
 	clientFactory atlas.ClientFactory
 }
@@ -29,7 +31,7 @@ func (v *AtlasValidator) Name() string { return "atlas" }
 
 func (v *AtlasValidator) CanValidate(ruleID string) bool {
 	switch ruleID {
-	case "kingfisher.mongodb.1", "kingfisher.mongodb.4":
+	case "kingfisher.mongodb.1":
 		return true
 	}
 	return false

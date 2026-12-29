@@ -42,20 +42,11 @@ func atlasDigestMatch() *types.Match {
 	}
 }
 
-func atlasBearerMatch() *types.Match {
-	return &types.Match{
-		RuleID: "kingfisher.mongodb.4",
-		Snippet: types.Snippet{
-			Matching: []byte("mdb_sa_sk_BdIX_jLzut2WTgglKzKvSgWMDDj5hEoTqdwOyLOL"),
-		},
-	}
-}
-
 func TestAtlasValidator_Identity(t *testing.T) {
 	v := NewAtlasValidator()
 	assert.Equal(t, "atlas", v.Name())
 	assert.True(t, v.CanValidate("kingfisher.mongodb.1"))
-	assert.True(t, v.CanValidate("kingfisher.mongodb.4"))
+	assert.False(t, v.CanValidate("kingfisher.mongodb.4"))
 	assert.False(t, v.CanValidate("kingfisher.mongodb.2"))
 	assert.False(t, v.CanValidate("kingfisher.mongodb.3"))
 	assert.False(t, v.CanValidate("np.mongodb.1"))
@@ -69,15 +60,6 @@ func TestAtlasValidator_ValidDigestCredentials(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, types.StatusValid, result.Status)
 	assert.Contains(t, result.Message, "valid")
-}
-
-func TestAtlasValidator_ValidBearerToken(t *testing.T) {
-	v := NewAtlasValidatorWithFactory(atlasFactory(&mockAtlasClient{
-		projects: []atlas.ProjectMembership{},
-	}))
-	result, err := v.Validate(context.Background(), atlasBearerMatch())
-	require.NoError(t, err)
-	assert.Equal(t, types.StatusValid, result.Status)
 }
 
 func TestAtlasValidator_InvalidCredentials(t *testing.T) {
@@ -112,5 +94,5 @@ func TestAtlasValidator_MissingCredentials(t *testing.T) {
 func TestAtlasValidator_DefaultEngineRegisters(t *testing.T) {
 	e := NewDefaultEngine(1)
 	assert.True(t, e.CanValidate("kingfisher.mongodb.1"))
-	assert.True(t, e.CanValidate("kingfisher.mongodb.4"))
+	assert.False(t, e.CanValidate("kingfisher.mongodb.4"))
 }
