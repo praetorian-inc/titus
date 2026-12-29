@@ -33,6 +33,7 @@ type retryJob struct {
 	// Portable windows own matches starting in [from, until) in runes.
 	// Zero until denotes the entire input, including EOF.
 	from, until int
+	detached    bool // previous search origin is outside this window
 }
 
 func (j retryJob) locate(matches []*types.Match) {
@@ -75,7 +76,8 @@ func (j retryJob) locate(matches []*types.Match) {
 type PortableRegexpMatcher struct {
 	rules          []*types.Rule
 	regexCache     map[string]*regexp2.Regexp // read-only after init, safe for concurrent reads
-	groupNameCache map[string][]string        // read-only after init, safe for concurrent reads
+	detachedCache  map[string]*regexp2.Regexp
+	groupNameCache map[string][]string // read-only after init, safe for concurrent reads
 	contextLines   int
 	warnf          func(string, ...any)
 	matchTimeout   time.Duration // initial per-match timeout; 500ms by default
@@ -123,23 +125,46 @@ func NewPortableRegexpWithTimeout(rules []*types.Rule, contextLines int, warnf f
 
 	// Pre-compile all patterns to catch errors early
 	for _, rule := range rules {
-		// Try RE2 mode first (safer, no backtracking)
-		re, err := regexp2.Compile(rule.Pattern, regexp2.RE2|regexp2.Multiline)
+		re, err := compileTimedRegexp(rule.Pattern, matchTimeout)
 		if err != nil {
-			// Fallback to default Perl-compatible mode if RE2 fails (for advanced features like (?x))
-			re, err = regexp2.Compile(rule.Pattern, regexp2.None)
-			if err != nil {
-				return nil, fmt.Errorf("failed to compile pattern %q for rule %s: %w", rule.Pattern, rule.ID, err)
-			}
+			return nil, fmt.Errorf("failed to compile pattern %q for rule %s: %w", rule.Pattern, rule.ID, err)
 		}
-		// Set timeout to prevent catastrophic backtracking
-		re.MatchTimeout = matchTimeout
 		m.regexCache[rule.Pattern] = re
 		// Cache group names for this pattern
 		m.groupNameCache[rule.Pattern] = re.GetGroupNames()
+		if strings.Contains(rule.Pattern, `\G`) {
+			first, err := detachedRegexp(rule.Pattern, matchTimeout)
+			if err != nil {
+				return nil, fmt.Errorf("compile window pattern for rule %s: %w", rule.ID, err)
+			}
+			if m.detachedCache == nil {
+				m.detachedCache = make(map[string]*regexp2.Regexp)
+			}
+			m.detachedCache[rule.Pattern] = first
+		}
 	}
 
 	return m, nil
+}
+
+// regexp2 treats the supplied search offset as \G. When the actual origin
+// is before the window, pin \G to the unreachable start of the left overlap
+// for the first search only. Preserve escaped backslashes (literal "\\G").
+func detachedRegexp(pattern string, timeout time.Duration) (*regexp2.Regexp, error) {
+	pattern = strings.NewReplacer(`\\`, `\\`, `\G`, `\A`).Replace(pattern)
+	return compileTimedRegexp(pattern, timeout)
+}
+
+func compileTimedRegexp(pattern string, timeout time.Duration) (*regexp2.Regexp, error) {
+	re, err := regexp2.Compile(pattern, regexp2.RE2|regexp2.Multiline)
+	if err != nil {
+		re, err = regexp2.Compile(pattern, regexp2.None)
+		if err != nil {
+			return nil, err
+		}
+	}
+	re.MatchTimeout = timeout
+	return re, nil
 }
 
 // Match scans content against all loaded rules.
@@ -292,19 +317,34 @@ func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobI
 					}
 					rule := m.rules[i]
 					re := m.regexCache[rule.Pattern]
-					begin := from
+					initial, begin := re, from
 					if resume != nil && resume[i] > first {
 						begin += utf8.RuneCount(content[first:resume[i]])
+					} else if first != 0 && resume[i] < first {
+						if detached := m.detachedCache[rule.Pattern]; detached != nil {
+							if resume[i] >= start {
+								begin = utf8.RuneCount(content[start:resume[i]])
+							} else {
+								initial = detached
+							}
+						}
 					}
 					cursor := matchCursor{content: content, bytePos: start}
-					hit, err := re.FindRunesMatchStartingAt(runes, begin)
+					hit, err := initial.FindRunesMatchStartingAt(runes, begin)
 					for hit != nil && hit.Index < until {
 						out = append(out, cursor.buildMatch(blobID, rule, hit, m.groupNameCache[rule.Pattern], m.contextLines))
+						if resume != nil {
+							resume[i] = cursor.bytePos
+							// FindNextMatch advances one rune after an empty hit.
+							if hit.Length == 0 && cursor.bytePos < len(content) {
+								_, size := utf8.DecodeRune(content[cursor.bytePos:])
+								resume[i] += size
+							}
+						}
+						if hit.Index+hit.Length >= until {
+							break
+						}
 						hit, err = re.FindNextMatch(hit)
-					}
-					if resume != nil {
-						// A match may consume part of the next window's range.
-						resume[i] = cursor.bytePos
 					}
 					if err != nil {
 						if strings.Contains(err.Error(), "match timeout") {
@@ -312,6 +352,7 @@ func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobI
 								m.warnf("[warn] rule %s regex timeout on blob %s\n", rule.ID, blobID.Hex())
 							}
 							j := retryJob{content: window, blobID: blobID, rule: rule, start: start, from: begin, until: until}
+							j.detached = initial != re
 							j.origin.Line, j.origin.Column = types.ComputeLineColumn(content, start)
 							m.enqueueOrBlacklist(j)
 						} else if m.warnf != nil {
@@ -419,7 +460,14 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 
 			contentRunes := decodeRunes(nil, j.content)
 
-			match, err := re.FindRunesMatchStartingAt(contentRunes, j.from)
+			initial := re
+			if j.detached {
+				initial = m.detachedCache[j.rule.Pattern]
+				orig := initial.MatchTimeout
+				initial.MatchTimeout = retryTimeout
+				defer func() { initial.MatchTimeout = orig }()
+			}
+			match, err := initial.FindRunesMatchStartingAt(contentRunes, j.from)
 			if err != nil {
 				if strings.Contains(err.Error(), "match timeout") {
 					// Still times out with 30s: genuine catastrophic backtracking.
@@ -437,6 +485,9 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 			for match != nil && (j.until == 0 || match.Index < j.until) {
 				result := cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines)
 				found = append(found, result)
+				if j.until != 0 && match.Index+match.Length >= j.until {
+					break
+				}
 
 				match, err = re.FindNextMatch(match)
 				if err != nil {
