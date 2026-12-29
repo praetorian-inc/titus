@@ -3,7 +3,6 @@ package validator
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -72,8 +71,8 @@ func (v *MongoDBValidator) extractURI(match *types.Match) string {
 		host, hasHost := match.NamedGroups["host"]
 		if hasPW && hasUser && hasHost && len(pw) > 0 && len(user) > 0 && len(host) > 0 {
 			return fmt.Sprintf("mongodb://%s:%s@%s/",
-				url.PathEscape(string(user)),
-				url.PathEscape(string(pw)),
+				string(user),
+				string(pw),
 				string(host),
 			)
 		}

@@ -45,16 +45,16 @@ func TestMongoDBValidator_ExtractURI_FullCapture(t *testing.T) {
 	assert.Equal(t, raw, uri)
 }
 
-func TestMongoDBValidator_ExtractURI_URLEncodesSpecialChars(t *testing.T) {
+func TestMongoDBValidator_ExtractURI_PreservesCapturedValues(t *testing.T) {
 	v := NewMongoDBValidator()
 	uri := v.extractURI(&types.Match{
 		NamedGroups: map[string][]byte{
-			"username": []byte("user"),
-			"password": []byte("p@ss/word"),
-			"host":     []byte("host.example.com"),
+			"username": []byte("admin"),
+			"password": []byte("D1fficultP%40ssw0rd"),
+			"host":     []byte("cluster0.mongodb.net"),
 		},
 	})
-	assert.Contains(t, uri, "p@ss%2Fword")
+	assert.Contains(t, uri, "D1fficultP%40ssw0rd")
 }
 
 func TestMongoDBValidator_ExtractURI_MissingFields(t *testing.T) {
