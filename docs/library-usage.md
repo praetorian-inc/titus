@@ -123,6 +123,43 @@ For a published PEM fixture, `ignore_if_pem_sha256` takes one hex SHA-256
 digest of the decoded PEM payload, not the text, path, or public key.
 An undecodable block or a different payload is not excluded by this check.
 
+To check an identifier without changing which field is the secret, select
+a named capture on that requirement. For example:
+
+```yaml
+pattern: '(?P<key_id>[A-Z0-9]+):(?P<secret_key>[a-zA-Z0-9]+)'
+secret_group: secret_key
+pattern_requirements:
+  ignore_if_contains: {capture: key_id, values: [EXAMPLE]}
+  min_digits: {capture: key_id, value: 2}
+  min_lowercase: 2
+```
+
+Use `values` for lists and `value` for scalars. Names are case-sensitive.
+An unknown target fails loading; an optional target that did not participate
+rejects the match. Plain requirements and `min_entropy` still use the secret
+(`secret_group` is required for multiple named captures without `token`).
+`special_chars` configures `min_special_chars`. An untargeted PEM digest still
+checks the complete match.
+
+**Built-in capture audit (LAB-6543).** No detection changes. Of 544 rules,
+16 have multiple captures and a `pattern_requirements` section:
+
+- `kingfisher.credentials.1` and `kingfisher.rabbitmq.1` check `password`;
+  `kingfisher.discord.1`, `kingfisher.docker.1` and `kingfisher.readme.1`
+  check `webhook_token`, `B64` and `RDMVAL`, respectively.
+- `np.redis.1` and `.2` check `password`. Host, delimiter and assignment
+  exclusions such as `localhost`, `:password@` and `password=None` cannot
+  check the surrounding text there. Conversely, `kingfisher.jdbc.1`–`.4`
+  check the whole `token` URL, so a placeholder in the host can suppress a
+  real password.
+- With positional captures, `kingfisher.uri.1` can test the port rather
+  than the URL. `kingfisher.privkey.1` and `.2` can test an optional `BLOCK`
+  suffix rather than key material. Their character checks merit separate
+  rule review; the PEM digest in `.2` is unaffected.
+- `kingfisher.zuplo.1` and `kingfisher.confluent.3` only declare `checksum`
+  metadata, not a check implemented by this filter.
+
 ### Filter Builtin Rules
 
 `NewScanner()` skips builtins marked `noisy: true`, including card-number rules.
