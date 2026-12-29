@@ -3,13 +3,14 @@
 package matcher
 
 import (
-	"context"
 	"fmt"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -25,10 +26,14 @@ type retryJob struct {
 	content []byte
 	blobID  types.BlobID
 	rule    *types.Rule
-	// Non-first Vectorscan chunks need the original coordinates, not the
+	// Non-first chunks need the original coordinates, not the
 	// entire prefix (which would keep the whole file alive until drain).
 	start  int
 	origin types.SourcePoint
+	// Portable windows own matches starting in [from, until) in runes.
+	// Zero until denotes the entire input, including EOF.
+	from, until int
+	detached    bool // previous search origin is outside this window
 }
 
 func (j retryJob) locate(matches []*types.Match) {
@@ -71,7 +76,8 @@ func (j retryJob) locate(matches []*types.Match) {
 type PortableRegexpMatcher struct {
 	rules          []*types.Rule
 	regexCache     map[string]*regexp2.Regexp // read-only after init, safe for concurrent reads
-	groupNameCache map[string][]string        // read-only after init, safe for concurrent reads
+	detachedCache  map[string]*regexp2.Regexp
+	groupNameCache map[string][]string // read-only after init, safe for concurrent reads
 	contextLines   int
 	warnf          func(string, ...any)
 	matchTimeout   time.Duration // initial per-match timeout; 500ms by default
@@ -119,23 +125,46 @@ func NewPortableRegexpWithTimeout(rules []*types.Rule, contextLines int, warnf f
 
 	// Pre-compile all patterns to catch errors early
 	for _, rule := range rules {
-		// Try RE2 mode first (safer, no backtracking)
-		re, err := regexp2.Compile(rule.Pattern, regexp2.RE2|regexp2.Multiline)
+		re, err := compileTimedRegexp(rule.Pattern, matchTimeout)
 		if err != nil {
-			// Fallback to default Perl-compatible mode if RE2 fails (for advanced features like (?x))
-			re, err = regexp2.Compile(rule.Pattern, regexp2.None)
-			if err != nil {
-				return nil, fmt.Errorf("failed to compile pattern %q for rule %s: %w", rule.Pattern, rule.ID, err)
-			}
+			return nil, fmt.Errorf("failed to compile pattern %q for rule %s: %w", rule.Pattern, rule.ID, err)
 		}
-		// Set timeout to prevent catastrophic backtracking
-		re.MatchTimeout = matchTimeout
 		m.regexCache[rule.Pattern] = re
 		// Cache group names for this pattern
 		m.groupNameCache[rule.Pattern] = re.GetGroupNames()
+		if strings.Contains(rule.Pattern, `\G`) {
+			first, err := detachedRegexp(rule.Pattern, matchTimeout)
+			if err != nil {
+				return nil, fmt.Errorf("compile window pattern for rule %s: %w", rule.ID, err)
+			}
+			if m.detachedCache == nil {
+				m.detachedCache = make(map[string]*regexp2.Regexp)
+			}
+			m.detachedCache[rule.Pattern] = first
+		}
 	}
 
 	return m, nil
+}
+
+// regexp2 treats the supplied search offset as \G. When the actual origin
+// is before the window, pin \G to the unreachable start of the left overlap
+// for the first search only. Preserve escaped backslashes (literal "\\G").
+func detachedRegexp(pattern string, timeout time.Duration) (*regexp2.Regexp, error) {
+	pattern = strings.NewReplacer(`\\`, `\\`, `\G`, `\A`).Replace(pattern)
+	return compileTimedRegexp(pattern, timeout)
+}
+
+func compileTimedRegexp(pattern string, timeout time.Duration) (*regexp2.Regexp, error) {
+	re, err := regexp2.Compile(pattern, regexp2.RE2|regexp2.Multiline)
+	if err != nil {
+		re, err = regexp2.Compile(pattern, regexp2.None)
+		if err != nil {
+			return nil, err
+		}
+	}
+	re.MatchTimeout = timeout
+	return re, nil
 }
 
 // Match scans content against all loaded rules.
@@ -217,124 +246,136 @@ func (m *PortableRegexpMatcher) matchSequential(content []byte, blobID types.Blo
 	return matches, nil
 }
 
-// matchParallel performs parallel matching with worker pool.
-func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobID) ([]*types.Match, error) {
-	numWorkers := runtime.GOMAXPROCS(0)
-	contentRunes := []rune(string(content))
-
-	// Job channel for distributing rules to workers
-	type job struct {
-		rule *types.Rule
-		re   *regexp2.Regexp
+// Don't split a valid sequence, even when the bytes around it aren't UTF-8.
+func runeBoundary(content []byte, at int) int {
+	if at == len(content) || utf8.RuneStart(content[at]) {
+		return at
 	}
-	jobs := make(chan job, len(m.rules))
-
-	// Result channel for collecting matches
-	type result struct {
-		matches []*types.Match
-		err     error
-	}
-	results := make(chan result, numWorkers)
-
-	// Create cancellable context for worker coordination
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	// Start workers
-	var wg sync.WaitGroup
-	for i := 0; i < numWorkers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-
-			// Pre-allocate worker match slice
-			estimatedPerWorker := len(m.rules) / (50 * numWorkers)
-			if estimatedPerWorker < 5 {
-				estimatedPerWorker = 5
+	for i := at - 1; i >= max(0, at-utf8.UTFMax+1); i-- {
+		if utf8.RuneStart(content[i]) {
+			if _, n := utf8.DecodeRune(content[i:]); i+n > at {
+				return i
 			}
-			workerMatches := make([]*types.Match, 0, estimatedPerWorker)
+			break
+		}
+	}
+	return at
+}
 
-			for j := range jobs {
-				// Check if context cancelled (another worker errored)
-				select {
-				case <-ctx.Done():
-					return
-				default:
-				}
+func decodeRunes(buf []rune, content []byte) []rune {
+	if cap(buf) < len(content) {
+		if n := utf8.RuneCount(content); cap(buf) < n {
+			buf = make([]rune, 0, n)
+		}
+	}
+	for len(content) > 0 {
+		r, size := rune(content[0]), 1
+		if r >= utf8.RuneSelf {
+			r, size = utf8.DecodeRune(content)
+		}
+		buf = append(buf, r)
+		content = content[size:]
+	}
+	return buf
+}
 
-				rule := j.rule
-				re := j.re
+// Decode one window at a time, shared by all rule workers. An interior
+// window has context on both sides so anchors and lookarounds don't see
+// the ownership boundary as a new file. Only one window owns each start.
+func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobID) ([]*types.Match, error) {
+	workers := min(runtime.GOMAXPROCS(0), len(m.rules))
+	results := make([][]*types.Match, workers)
+	var resume []int
+	if len(content) > defaultMaxChunkSize {
+		resume = make([]int, len(m.rules))
+	}
+	var runes []rune
+	for first := 0; first < len(content); {
+		start := runeBoundary(content, max(0, first-defaultMaxOverlapBytes))
+		end := runeBoundary(content, start+min(defaultMaxChunkSize, len(content)-start))
+		next := end
+		if end < len(content) {
+			next = runeBoundary(content, end-defaultMaxOverlapBytes)
+		}
+		window := content[start:end:end]
+		runes = decodeRunes(runes[:0], window)
+		from := utf8.RuneCount(content[start:first])
+		until := len(runes) + 1
+		if next < end {
+			until = len(runes) - utf8.RuneCount(content[next:end])
+		}
 
-				// Find first match
-				match, err := re.FindRunesMatch(contentRunes)
-				if err != nil {
-					if strings.Contains(err.Error(), "match timeout") {
-						if m.warnf != nil {
-							m.warnf("[warn] rule %s regex timeout on blob %s (skipping rule for this blob)\n", rule.ID, blobID.Hex())
-						}
-						m.enqueueOrBlacklist(retryJob{content: content, blobID: blobID, rule: rule})
-					} else if m.warnf != nil {
-						m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", rule.ID, blobID.Hex(), err)
+		var jobs atomic.Int64
+		var wg sync.WaitGroup
+		for w := range workers {
+			wg.Go(func() {
+				out := results[w]
+				for {
+					i := int(jobs.Add(1)) - 1
+					if i >= len(m.rules) {
+						break
 					}
-					continue
-				}
-
-				cursor := matchCursor{content: content}
-				for match != nil {
-					matchResult := cursor.buildMatch(blobID, rule, match, m.groupNameCache[rule.Pattern], m.contextLines)
-					workerMatches = append(workerMatches, matchResult)
-
-					// Find next match
-					match, err = re.FindNextMatch(match)
+					rule := m.rules[i]
+					re := m.regexCache[rule.Pattern]
+					initial, begin := re, from
+					if resume != nil && resume[i] > first {
+						begin += utf8.RuneCount(content[first:resume[i]])
+					} else if first != 0 && resume[i] < first {
+						if detached := m.detachedCache[rule.Pattern]; detached != nil {
+							if resume[i] >= start {
+								begin = utf8.RuneCount(content[start:resume[i]])
+							} else {
+								initial = detached
+							}
+						}
+					}
+					cursor := matchCursor{content: content, bytePos: start}
+					hit, err := initial.FindRunesMatchStartingAt(runes, begin)
+					for hit != nil && hit.Index < until {
+						out = append(out, cursor.buildMatch(blobID, rule, hit, m.groupNameCache[rule.Pattern], m.contextLines))
+						if resume != nil {
+							resume[i] = cursor.bytePos
+							// FindNextMatch advances one rune after an empty hit.
+							if hit.Length == 0 && cursor.bytePos < len(content) {
+								_, size := utf8.DecodeRune(content[cursor.bytePos:])
+								resume[i] += size
+							}
+						}
+						if hit.Index+hit.Length >= until {
+							break
+						}
+						hit, err = re.FindNextMatch(hit)
+					}
 					if err != nil {
 						if strings.Contains(err.Error(), "match timeout") {
 							if m.warnf != nil {
-								m.warnf("[warn] rule %s regex timeout on blob %s (skipping rule for this blob)\n", rule.ID, blobID.Hex())
+								m.warnf("[warn] rule %s regex timeout on blob %s\n", rule.ID, blobID.Hex())
 							}
-							m.enqueueOrBlacklist(retryJob{content: content, blobID: blobID, rule: rule})
+							j := retryJob{content: window, blobID: blobID, rule: rule, start: start, from: begin, until: until}
+							j.detached = initial != re
+							j.origin.Line, j.origin.Column = types.ComputeLineColumn(content, start)
+							m.enqueueOrBlacklist(j)
 						} else if m.warnf != nil {
-							m.warnf("[warn] rule %s regex error on blob %s (skipping rule for this blob): %v\n", rule.ID, blobID.Hex(), err)
+							m.warnf("[warn] rule %s regex error on blob %s: %v\n", rule.ID, blobID.Hex(), err)
 						}
-						break
 					}
 				}
-			}
-
-			results <- result{matches: workerMatches}
-		}()
-	}
-
-	// Distribute jobs
-	for _, rule := range m.rules {
-		re := m.regexCache[rule.Pattern]
-		if re != nil {
-			jobs <- job{rule: rule, re: re}
+				results[w] = out
+			})
 		}
-	}
-	close(jobs)
-
-	// Wait for workers and close results
-	go func() {
 		wg.Wait()
-		close(results)
-	}()
-
-	// Collect and deduplicate results
-	estimatedMatches := len(m.rules) / 50
-	if estimatedMatches < 10 {
-		estimatedMatches = 10
+		first = next
 	}
-	allMatches := make([]*types.Match, 0, estimatedMatches)
-	// Per-call, location-keyed (see matchSequential). Workers split by rule over
-	// the whole content, not by chunk, so there are no overlapping regions; this
-	// only guards against an identical (rule, offset) match being emitted twice.
-	dedup := NewDeduplicator()
 
-	for r := range results {
-		if r.err != nil {
-			return nil, r.err
-		}
-		for _, match := range r.matches {
+	// Preallocate once, including a non-nil empty slice for JSON clients.
+	count := 0
+	for _, found := range results {
+		count += len(found)
+	}
+	allMatches := make([]*types.Match, 0, count)
+	dedup := NewDeduplicator()
+	for _, found := range results {
+		for _, match := range found {
 			if !dedup.IsDuplicate(match) {
 				dedup.Add(match)
 				allMatches = append(allMatches, match)
@@ -361,6 +402,8 @@ func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobI
 // enqueueOrBlacklist applies the per-rule blacklist and queue-cap checks before
 // appending a retry job. Call this at every timeout site instead of directly
 // appending to retryJobs.
+// As in Vectorscan, each timed-out window counts separately. Otherwise one
+// large blob could queue hundreds of long retries for the same rule.
 //
 // Behaviour:
 //   - If the rule has already been blacklisted (count > threshold), the job is
@@ -422,9 +465,16 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 			re.MatchTimeout = retryTimeout
 			defer func() { re.MatchTimeout = orig }()
 
-			contentRunes := []rune(string(j.content))
+			contentRunes := decodeRunes(nil, j.content)
 
-			match, err := re.FindRunesMatch(contentRunes)
+			initial := re
+			if j.detached {
+				initial = m.detachedCache[j.rule.Pattern]
+				orig := initial.MatchTimeout
+				initial.MatchTimeout = retryTimeout
+				defer func() { initial.MatchTimeout = orig }()
+			}
+			match, err := initial.FindRunesMatchStartingAt(contentRunes, j.from)
 			if err != nil {
 				if strings.Contains(err.Error(), "match timeout") {
 					// Still times out with 30s: genuine catastrophic backtracking.
@@ -439,14 +489,12 @@ func (m *PortableRegexpMatcher) DrainTimedOut() ([]*types.Match, error) {
 
 			var found []*types.Match
 			cursor := matchCursor{content: j.content}
-			lastEnd := -1
-			for match != nil {
-				if match.Index <= lastEnd {
-					break
-				}
-				lastEnd = match.Index + match.Length
+			for match != nil && (j.until == 0 || match.Index < j.until) {
 				result := cursor.buildMatch(j.blobID, j.rule, match, m.groupNameCache[j.rule.Pattern], m.contextLines)
 				found = append(found, result)
+				if j.until != 0 && match.Index+match.Length >= j.until {
+					break
+				}
 
 				match, err = re.FindNextMatch(match)
 				if err != nil {
