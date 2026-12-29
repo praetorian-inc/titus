@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 	"github.com/flier/gohs/hyperscan"
@@ -569,20 +568,7 @@ func (m *VectorscanMatcher) decodeChunk(content []byte) []rune {
 	case buf = <-m.runePool:
 	default:
 	}
-	if cap(buf) < len(content) {
-		if n := utf8.RuneCount(content); cap(buf) < n {
-			buf = make([]rune, 0, n)
-		}
-	}
-	for len(content) > 0 {
-		r, size := rune(content[0]), 1
-		if r >= utf8.RuneSelf {
-			r, size = utf8.DecodeRune(content)
-		}
-		buf = append(buf, r)
-		content = content[size:]
-	}
-	return buf
+	return decodeRunes(buf, content)
 }
 
 func (m *VectorscanMatcher) releaseRunes(buf []rune) {
