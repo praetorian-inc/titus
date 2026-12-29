@@ -11,8 +11,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/sync/errgroup"
 
@@ -57,8 +59,8 @@ func gitBinaryAvailable() bool {
 //     which are marked as possibly missing locations. Its failure fails the
 //     enumeration, as rev-list's does.
 //
-// Phase 2 streams blob content through git cat-file --batch and invokes the
-// callback once per text blob.
+// Phase 2 streams blob content through ordered git cat-file --batch readers
+// and invokes the callback once per text blob in rev-list order.
 func (e *GitEnumerator) enumerateAllHistoryNative(ctx context.Context, callback func(content []byte, blobID types.BlobID, prov types.Provenance) error) error {
 	root := e.config.Root
 	var (
@@ -463,12 +465,12 @@ func parseRevListLine(line []byte, n int, dropPath bool) (blobEntry, [12]byte, b
 // reader. os/exec owns the copy goroutine and joins it in Wait, including on
 // cancellation. Pipe backpressure bounds read-ahead without buffering blobs.
 type catFileRequests struct {
-	rl   *revList
-	next int
+	rl           *revList
+	next, stride int
 }
 
 func (r *catFileRequests) Read(p []byte) (int, error) {
-	if r.next == len(r.rl.blobs) {
+	if r.next >= len(r.rl.blobs) {
 		return 0, io.EOF
 	}
 	// Leave room for a full SHA-256 ID and newline, even in SHA-1 repos.
@@ -478,15 +480,87 @@ func (r *catFileRequests) Read(p []byte) (int, error) {
 	out := p[:0:len(p)]
 	for r.next < len(r.rl.blobs) && cap(out)-len(out) >= 65 {
 		out = append(r.rl.objectHex(out, r.next), '\n')
-		r.next++
+		r.next += r.stride
 	}
 	return len(out), nil
+}
+
+// Give each process enough work to amortize startup and its private pack
+// cache. Respect a smaller --readers setting and the process CPU budget.
+func (e *GitEnumerator) catFileReaders(objects int) int {
+	// Each reader can hold one not-yet-delivered blob. Never prefetch
+	// unbounded files or budget more than 64 MiB for this stage.
+	if e.config.MaxFileSize <= 0 {
+		return 1
+	}
+	n := max(1, min(4, runtime.GOMAXPROCS(0), objects/4096, int((64<<20)/e.config.MaxFileSize)))
+	if e.config.NumReaders > 0 {
+		n = min(n, e.config.NumReaders)
+	}
+	return n
+}
+
+type catFileStream struct {
+	cmd    *exec.Cmd
+	reader *bufio.Reader
+	ready  chan catFileResult
+}
+
+type catFileResult struct {
+	content []byte // nil when skipped; a zero-length blob is non-nil
+	missing bool
+	err     error
+}
+
+func readCatFile(r *bufio.Reader, want []byte, limit int64) catFileResult {
+	header, err := r.ReadString('\n')
+	if err != nil {
+		return catFileResult{err: fmt.Errorf("git cat-file: read header: %w", err)}
+	}
+	kind, size, missing, err := parseCatFileHeader(header, want)
+	if err != nil {
+		return catFileResult{err: fmt.Errorf("git cat-file: %w", err)}
+	}
+	if missing {
+		return catFileResult{missing: true}
+	}
+	if kind != "blob" || (limit > 0 && size > limit) {
+		if _, err := io.CopyN(io.Discard, r, size+1); err != nil {
+			return catFileResult{err: fmt.Errorf("git cat-file: discard %s: %w", kind, err)}
+		}
+		return catFileResult{}
+	}
+	content := make([]byte, size)
+	if _, err := io.ReadFull(r, content); err != nil {
+		return catFileResult{err: fmt.Errorf("git cat-file: read content: %w", err)}
+	}
+	if _, err := r.ReadByte(); err != nil {
+		return catFileResult{err: fmt.Errorf("git cat-file: read trailing newline: %w", err)}
+	}
+	return catFileResult{content: content}
+}
+
+// Each reader owns a stdout pipe. Sending on an unbuffered channel limits
+// it to one complete blob ahead of the consumer, regardless of blob size.
+func (s catFileStream) prefetch(ctx context.Context, rl *revList, first, stride int, limit int64) {
+	var req [64]byte
+	for i := first; i < len(rl.blobs); i += stride {
+		result := readCatFile(s.reader, rl.objectHex(req[:0], i), limit)
+		select {
+		case s.ready <- result:
+		case <-ctx.Done():
+			return
+		}
+		if result.err != nil {
+			return
+		}
+	}
 }
 
 // streamBlobContents feeds hashes to git cat-file --batch and invokes the
 // callback once per text blob, with every location the index knows for it.
 // An object cat-file reports missing is counted in rl.missing (V2).
-func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx *blobIndex, id repoIdentity, callback func(content []byte, blobID types.BlobID, prov types.Provenance) error) error {
+func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx *blobIndex, id repoIdentity, callback func(content []byte, blobID types.BlobID, prov types.Provenance) error) (err error) {
 	if len(rl.blobs) == 0 {
 		return ctx.Err()
 	}
@@ -494,75 +568,83 @@ func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd := hardenedGit(ctx, e.config.Root, "cat-file", "--batch", "--buffer")
-	cmd.Stdin = &catFileRequests{rl: rl}
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("git cat-file: stdout pipe: %w", err)
+	// Stripe requests across Git processes to overlap pack decompression.
+	// Each process sees every nth request, in order.
+	n := e.catFileReaders(len(rl.blobs))
+	args := []string{"cat-file", "--batch", "--buffer"}
+	if n > 1 {
+		// Divide Git's default 96 MiB delta-base cache across the readers
+		// rather than multiplying it by the number of processes.
+		args = append([]string{"-c", fmt.Sprintf("core.deltaBaseCacheLimit=%dm", 96/n)}, args...)
 	}
-
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("git cat-file: start: %w", err)
-	}
-
-	// abort stops git, drains its stdout so it cannot block on a full pipe,
-	// reaps it, and returns err; the caller's cancellation wins (SEC-10, M1).
-	abort := func(err error) error {
-		cancel()
-		_, _ = io.Copy(io.Discard, stdout)
-		_ = cmd.Wait()
-		if parent.Err() != nil {
-			return parent.Err()
+	streams := make([]catFileStream, 0, n)
+	var readers sync.WaitGroup
+	finished := false
+	defer func() {
+		if !finished {
+			cancel()
 		}
-		return err
+		readers.Wait()
+		for _, s := range streams {
+			if !finished {
+				_, _ = io.Copy(io.Discard, s.reader)
+			}
+			if waitErr := s.cmd.Wait(); waitErr != nil && err == nil {
+				err = fmt.Errorf("git cat-file: %w", waitErr)
+				cancel()
+			}
+		}
+		// Git can exit before the final callback cancels the scan.
+		if parent.Err() != nil {
+			err = parent.Err()
+		}
+	}()
+	for i := range n {
+		cmd := hardenedGit(ctx, e.config.Root, args...)
+		cmd.Stdin = &catFileRequests{rl: rl, next: i, stride: n}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			return fmt.Errorf("git cat-file: stdout pipe: %w", err)
+		}
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("git cat-file: start: %w", err)
+		}
+		s := catFileStream{cmd: cmd, reader: bufio.NewReaderSize(stdout, 256<<10)}
+		if n > 1 {
+			s.ready = make(chan catFileResult)
+			readers.Go(func() { s.prefetch(ctx, rl, i, n, e.config.MaxFileSize) })
+		}
+		streams = append(streams, s)
 	}
 
-	reader := bufio.NewReaderSize(stdout, 256*1024)
-
-	// Git emits responses in request order. Verify each ID before trusting
-	// the size, including the SHA-256 tail, even when a response is missing.
+	// The first callback for a decoded BlobID owns its working-tree paths.
+	// Keep rev-list order even for UTF-16 twins and verify each full ID.
 	var req [64]byte
 	for i, blob := range rl.blobs {
 		if err := parent.Err(); err != nil {
-			return abort(err)
+			return err
 		}
-
-		// Read response header: "<hash> <type> <size>\n"
-		headerLine, err := reader.ReadString('\n')
-		if err != nil {
-			return abort(fmt.Errorf("git cat-file: read header: %w", err))
+		var result catFileResult
+		if n == 1 {
+			result = readCatFile(streams[0].reader, rl.objectHex(req[:0], i), e.config.MaxFileSize)
+		} else {
+			select {
+			case result = <-streams[i%n].ready:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		}
-		objType, size, missing, err := parseCatFileHeader(headerLine, rl.objectHex(req[:0], i))
-		if err != nil {
-			return abort(fmt.Errorf("git cat-file: %w", err))
+		if result.err != nil {
+			return result.err
 		}
-		if missing {
+		if result.missing {
 			rl.missing++
 			continue
 		}
-
-		// Non-blob objects and oversized blobs: discard content + trailing
-		// newline.
-		if objType != "blob" || (e.config.MaxFileSize > 0 && size > e.config.MaxFileSize) {
-			if _, err := io.CopyN(io.Discard, reader, size+1); err != nil {
-				return abort(fmt.Errorf("git cat-file: discard %s: %w", objType, err))
-			}
+		if result.content == nil {
 			continue
 		}
-
-		// Read blob content.
-		content := make([]byte, size)
-		if _, err := io.ReadFull(reader, content); err != nil {
-			return abort(fmt.Errorf("git cat-file: read content: %w", err))
-		}
-
-		// Consume trailing newline.
-		if _, err := reader.ReadByte(); err != nil {
-			return abort(fmt.Errorf("git cat-file: read trailing newline: %w", err))
-		}
-
-		text, isText, transcoded := decodeText(content)
+		text, isText, transcoded := decodeText(result.content)
 		if !isText {
 			continue
 		}
@@ -572,20 +654,11 @@ func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx
 		// by the git id either way.
 		blobID := textBlobID(types.BlobID(blob.hash), text, transcoded, rl.sha256())
 		if err := callback(text, blobID, blobProvenance(blob, idx, id)); err != nil {
-			return abort(err)
+			return err
 		}
 	}
-
-	if err := cmd.Wait(); err != nil {
-		if parent.Err() != nil {
-			return parent.Err()
-		}
-		return fmt.Errorf("git cat-file: %w", err)
-	}
-
-	// With buffered input git can exit successfully before the last
-	// callback cancels the scan. Wait alone cannot report that cancellation.
-	return parent.Err()
+	finished = true
+	return nil
 }
 
 // parseCatFileHeader parses a git cat-file --batch header, "<id> <type>

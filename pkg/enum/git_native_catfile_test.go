@@ -105,6 +105,7 @@ func TestStreamBlobContents_EarlyErrorReturnsPromptly(t *testing.T) {
 			t.Cleanup(cancel)
 
 			e := nativeEnum(t.TempDir())
+			e.config.MaxFileSize = 1024
 			done := make(chan error, 1)
 			go func() {
 				done <- e.streamBlobContents(ctx, &rl, &blobIndex{}, repoIdentity{}, func([]byte, types.BlobID, types.Provenance) error {
@@ -118,6 +119,70 @@ func TestStreamBlobContents_EarlyErrorReturnsPromptly(t *testing.T) {
 				}
 			case <-time.After(10 * time.Second):
 				t.Fatal("streamBlobContents did not return within 10s after an early error: git was not stopped or drained")
+			}
+		})
+	}
+}
+
+// Mix skipped and decoded responses in the middle of each stream. A
+// misplaced response also changes the primary working-tree path when
+// distinct Git objects have the same decoded content.
+func TestStreamBlobContents_OrderedReaders(t *testing.T) {
+	skipIfNoGit(t)
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			dir := t.TempDir()
+			initGitRepoFormat(t, dir, format)
+			plain := hashBlob(t, dir, "same")
+			ids := []string{
+				hashBlob(t, dir, string(encodeUTF16(t, "same", false, true))),
+				plain,
+				hashBlob(t, dir, "binary\x00data"),
+				strings.Repeat("1", len(plain)),           // absent
+				hashBlob(t, dir, strings.Repeat("x", 65)), // over limit
+				hashBlob(t, dir, ""),
+				hashBlob(t, dir, "last"),
+			}
+			const count = 16387 // uneven final stripe; more than a pipe of IDs
+			var rl revList
+			type expectedBlob struct{ path, text string }
+			var want []expectedBlob
+			missing := 0
+			for i := range count {
+				k := i % len(ids)
+				path := strconv.Itoa(i)
+				b, tail, ok := parseRevListLine([]byte(ids[k]+" "+path), len(plain), false)
+				if !ok {
+					t.Fatal("invalid fixture object")
+				}
+				rl.blobs = append(rl.blobs, b)
+				if format == "sha256" {
+					rl.tails = append(rl.tails, tail)
+				}
+				switch k {
+				case 0, 1:
+					want = append(want, expectedBlob{path, "same"})
+				case 5:
+					want = append(want, expectedBlob{path, ""})
+				case 6:
+					want = append(want, expectedBlob{path, "last"})
+				case 3:
+					missing++
+				}
+			}
+			e := NewGitEnumerator(Config{Root: dir, MaxFileSize: 64})
+			calls := 0
+			err := e.streamBlobContents(t.Context(), &rl, &blobIndex{}, repoIdentity{}, func(content []byte, id types.BlobID, p types.Provenance) error {
+				got := expectedBlob{p.Path(), string(content)}
+				if calls >= len(want) || got != want[calls] || id != types.ComputeBlobID(content) {
+					t.Fatalf("unexpected callback %d: %+v with ID %s", calls, got, id.Hex())
+				}
+				calls++
+				return nil
+			})
+			if err != nil || calls != len(want) || rl.missing != missing {
+				t.Fatalf("got %d callbacks, %d missing, err %v; want %d, %d", calls, rl.missing, err, len(want), missing)
 			}
 		})
 	}
@@ -139,7 +204,7 @@ func TestCatFileRequestsAcrossBatches(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got strings.Builder
-		if _, err := io.Copy(&got, &catFileRequests{rl: &rl}); err != nil {
+		if _, err := io.Copy(&got, &catFileRequests{rl: &rl, stride: 1}); err != nil {
 			t.Fatal(err)
 		}
 		if got.String() != want.String() {

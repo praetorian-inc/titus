@@ -71,6 +71,8 @@ titus scan path/to/code --validate
 
 Results are written to a datastore (`titus.ds` by default) and printed to the console.
 
+For large `--git` scans, Titus reads history with up to four `git cat-file` processes and delivers blobs in Git's original order. `--readers 1` selects a single reader. Unlimited file sizes also use one reader; otherwise Titus caps parallel read-ahead at 64 MiB of raw blob data, separate from matcher and Git memory.
+
 SQLite keeps each new match's `FindingID` and `NamedGroups` for later reports. Older datastores open without a reset. Matches written before these fields were stored retain an empty ID and null named captures.
 
 ### Subcommands
