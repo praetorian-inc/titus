@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -47,7 +48,7 @@ func newBucketValidator(name string, ruleIDs []string, label, host string, clien
 	}
 }
 
-func (v *BucketValidator) Name() string              { return v.name }
+func (v *BucketValidator) Name() string               { return v.name }
 func (v *BucketValidator) CanValidate(id string) bool { return v.ruleIDs[id] }
 
 func (v *BucketValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
@@ -58,6 +59,9 @@ func (v *BucketValidator) Validate(ctx context.Context, match *types.Match) (*ty
 
 	// Normalise to path-style so dotted bucket names don't break TLS.
 	url := v.pathStyleURL(raw)
+	if url == "" {
+		return types.NewValidationResult(types.StatusUndetermined, 0, "unrecognized bucket URL"), nil
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
 	if err != nil {
@@ -80,24 +84,40 @@ func (v *BucketValidator) Validate(ctx context.Context, match *types.Match) (*ty
 	}
 }
 
+var (
+	bucketName = regexp.MustCompile(`^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$`)
+	regionalS3 = regexp.MustCompile(`^s3-[a-z0-9-]+\.amazonaws\.com$`)
+)
+
 // pathStyleURL converts a captured bucket URL to path-style HTTPS.
 // Subdomain-style "bucket.s3.amazonaws.com" becomes "https://s3.amazonaws.com/bucket".
 // Regional variants like "bucket.s3-us-east-2.amazonaws.com" are preserved as
 // "https://s3-us-east-2.amazonaws.com/bucket".
 // Path-style "s3.amazonaws.com/bucket" stays as-is.
 func (v *BucketValidator) pathStyleURL(raw string) string {
-	if strings.Contains(raw, "/") {
-		return "https://" + raw
-	}
-	// Split bucket from service host. The domain suffix (.amazonaws.com,
-	// .googleapis.com) is constant; the service segment before it (s3,
-	// s3-us-east-2, storage) varies for regional endpoints.
-	domainSuffix := v.host[strings.Index(v.host, "."):]
-	if i := strings.LastIndex(raw, domainSuffix); i > 0 {
-		if j := strings.LastIndex(raw[:i], "."); j >= 0 {
-			return "https://" + raw[j+1:] + "/" + raw[:j]
+	// Direct validation requests don't necessarily come from a built-in
+	// rule. Never treat an arbitrary captured host as a request target.
+	host, bucket, pathStyle := strings.Cut(raw, "/")
+	if !pathStyle {
+		_, suffix, ok := strings.Cut(v.host, ".")
+		if !ok {
+			return ""
 		}
+		prefix, ok := strings.CutSuffix(raw, "."+suffix)
+		if !ok {
+			return ""
+		}
+		i := strings.LastIndexByte(prefix, '.')
+		if i <= 0 {
+			return ""
+		}
+		host, bucket = raw[i+1:], raw[:i]
 	}
-	bucket := strings.TrimSuffix(raw, "."+v.host)
-	return "https://" + v.host + "/" + bucket
+	if host != v.host && (v.host != "s3.amazonaws.com" || !regionalS3.MatchString(host)) {
+		return ""
+	}
+	if !bucketName.MatchString(bucket) {
+		return ""
+	}
+	return "https://" + host + "/" + bucket
 }
