@@ -2,7 +2,8 @@ package validator
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -14,10 +15,12 @@ import (
 // MongoDBValidator validates MongoDB connection strings by attempting a Ping.
 type MongoDBValidator struct {
 	timeout time.Duration
+	dialer  options.ContextDialer
 }
 
 func NewMongoDBValidator() *MongoDBValidator {
-	return &MongoDBValidator{timeout: 5 * time.Second}
+	const timeout = 5 * time.Second
+	return &MongoDBValidator{timeout: timeout, dialer: databaseDialer(timeout)}
 }
 
 func (v *MongoDBValidator) Name() string { return "mongodb" }
@@ -36,76 +39,115 @@ func (v *MongoDBValidator) Validate(ctx context.Context, match *types.Match) (*t
 		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot validate: no connection string found"), nil
 	}
 
-	host := v.hostFromURI(uri)
-	if isLocalhost(host) {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "skipping localhost address — cannot validate"), nil
+	if !safeMongoURI(uri) {
+		return types.NewValidationResult(types.StatusUndetermined, 0, "unsupported MongoDB options, credentials or localhost target"), nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, v.timeout)
 	defer cancel()
 
-	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetTimeout(v.timeout))
+	opts := options.Client().ApplyURI(uri).SetTimeout(v.timeout).SetDialer(v.dialer).
+		SetConnectTimeout(v.timeout).SetServerSelectionTimeout(v.timeout).SetDisableOCSPEndpointCheck(true)
+	if opts.Validate() != nil || opts.Auth == nil || opts.Auth.Username == "" || opts.Auth.Password == "" {
+		return types.NewValidationResult(types.StatusUndetermined, 0, "invalid MongoDB connection string"), nil
+	}
+	client, err := mongo.Connect(opts)
 	if err != nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("cannot validate: %v", err)), nil
+		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot initialize MongoDB client"), nil
 	}
 	defer func() { _ = client.Disconnect(ctx) }()
 
 	if err := client.Ping(ctx, nil); err != nil {
 		return v.analyzeError(err)
 	}
-	return types.NewValidationResult(types.StatusValid, 1.0, fmt.Sprintf("valid MongoDB credentials at %s", host)), nil
+	return types.NewValidationResult(types.StatusValid, 1.0, "valid MongoDB credentials"), nil
 }
 
 func (v *MongoDBValidator) extractURI(match *types.Match) string {
-	// kingfisher.mongodb.3 captures the full URI as group 0.
-	if len(match.Groups) > 0 {
-		uri := string(match.Groups[0])
-		if strings.HasPrefix(uri, "mongodb://") || strings.HasPrefix(uri, "mongodb+srv://") {
+	// Neither rule captures the entire URI. np.mongodb.1 consumes the
+	// delimiter after the first host, while Kingfisher stops before options.
+	raw := string(match.Snippet.Matching)
+	var uri, tail string
+	if len(match.Groups) > 0 && (strings.HasPrefix(string(match.Groups[0]), "mongodb://") ||
+		strings.HasPrefix(string(match.Groups[0]), "mongodb+srv://")) {
+		uri = string(match.Groups[0])
+	} else {
+		user, pass, host := match.NamedGroups["username"], match.NamedGroups["password"], match.NamedGroups["host"]
+		if len(user) == 0 || len(pass) == 0 || len(host) == 0 {
+			return ""
+		}
+		scheme := "mongodb://"
+		if strings.HasPrefix(raw, "mongodb+srv://") {
+			scheme = "mongodb+srv://"
+		}
+		// Captures are already percent-encoded.
+		uri = scheme + string(user) + ":" + string(pass) + "@" + string(host)
+		if raw == "" {
 			return uri
 		}
-	}
-	// np.mongodb.1 uses named groups.
-	if match.NamedGroups != nil {
-		pw, hasPW := match.NamedGroups["password"]
-		user, hasUser := match.NamedGroups["username"]
-		host, hasHost := match.NamedGroups["host"]
-		if hasPW && hasUser && hasHost && len(pw) > 0 && len(user) > 0 && len(host) > 0 {
-			return fmt.Sprintf("mongodb://%s:%s@%s/",
-				string(user),
-				string(pw),
-				string(host),
-			)
+		var ok bool
+		tail, ok = strings.CutPrefix(raw, uri)
+		if !ok {
+			return ""
 		}
 	}
-	return ""
+	tail += string(match.Snippet.After)
+	if tail == "" || !strings.ContainsRune("/?,", rune(tail[0])) {
+		return uri
+	}
+	if end := strings.IndexAny(tail, " \t\r\n\"'`<>)}]"); end >= 0 {
+		tail = tail[:end]
+	}
+	return uri + tail
 }
 
-func (v *MongoDBValidator) hostFromURI(uri string) string {
-	// Strip scheme and credentials to find the host.
-	after, ok := strings.CutPrefix(uri, "mongodb+srv://")
-	if !ok {
-		after, _ = strings.CutPrefix(uri, "mongodb://")
+// ApplyURI can read certificate files and configure external authentication
+// providers. Only pass options needed for a password-based connection.
+func safeMongoURI(uri string) bool {
+	scheme, rest, ok := strings.Cut(uri, "://")
+	if !ok || (scheme != "mongodb" && scheme != "mongodb+srv") {
+		return false
 	}
-	if i := strings.Index(after, "@"); i >= 0 {
-		after = after[i+1:]
+	path, query, _ := strings.Cut(rest, "?")
+	authority, _, _ := strings.Cut(path, "/")
+	userinfo, hosts, ok := strings.Cut(authority, "@")
+	if !ok || !strings.Contains(userinfo, ":") || strings.ContainsAny(hosts, "%@") {
+		return false
 	}
-	if i := strings.IndexAny(after, "/?"); i >= 0 {
-		after = after[:i]
+	for seed := range strings.SplitSeq(hosts, ",") {
+		u, err := url.Parse("//" + seed)
+		if err != nil || u.Hostname() == "" || isLocalhost(strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")) {
+			return false
+		}
 	}
-	// Take the first host from a replica set list.
-	if i := strings.Index(after, ","); i >= 0 {
-		after = after[:i]
+	opts, err := url.ParseQuery(query)
+	if err != nil {
+		return false
 	}
-	if h, _, ok := strings.Cut(after, ":"); ok {
-		return h
+	for key, values := range opts {
+		switch strings.ToLower(key) {
+		case "authsource", "replicaset", "retrywrites", "retryreads", "w", "wtimeoutms", "readpreference", "appname", "directconnection":
+		case "tls", "ssl":
+			if len(values) != 1 || (values[0] != "true" && (values[0] != "false" || scheme == "mongodb+srv")) {
+				return false
+			}
+		case "authmechanism":
+			if len(values) != 1 || (values[0] != "SCRAM-SHA-1" && values[0] != "SCRAM-SHA-256") {
+				return false
+			}
+		default:
+			return false
+		}
 	}
-	return after
+	return true
 }
 
 func (v *MongoDBValidator) analyzeError(err error) (*types.ValidationResult, error) {
-	msg := err.Error()
-	if strings.Contains(msg, "authentication failed") || strings.Contains(msg, "Authentication failed") || strings.Contains(msg, "auth error") {
-		return types.NewValidationResult(types.StatusInvalid, 1.0, fmt.Sprintf("credentials rejected: %v", err)), nil
+	// Only an explicit AuthenticationFailed response is a rejection. Never
+	// return driver diagnostics: they may contain credentials or server text.
+	var serverErr mongo.ServerError
+	if (errors.As(err, &serverErr) && serverErr.HasErrorCode(18)) || strings.Contains(err.Error(), "(AuthenticationFailed)") {
+		return types.NewValidationResult(types.StatusInvalid, 1.0, "MongoDB credentials rejected"), nil
 	}
-	return types.NewValidationResult(types.StatusUndetermined, 0.5, fmt.Sprintf("connection failed: %v", err)), nil
+	return types.NewValidationResult(types.StatusUndetermined, 0.5, "MongoDB connection failed"), nil
 }

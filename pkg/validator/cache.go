@@ -57,6 +57,15 @@ func computeCacheKey(secret []byte) string {
 func matchCacheKey(match *types.Match, secret []byte) string {
 	key := computeCacheKey(secret)
 	switch match.RuleID {
+	case "np.redis.1", "np.redis.2", "np.mongodb.1", "kingfisher.mongodb.3":
+		// Passwords are not unique across users or servers. The text
+		// following a match can also select the port or auth database.
+		h := sha256.New()
+		for _, field := range [][]byte{match.NamedGroups["username"], match.NamedGroups["host"], match.NamedGroups["port"], match.Snippet.Matching, match.Snippet.After} {
+			h.Write(field)
+			h.Write([]byte{0})
+		}
+		return match.RuleID + ":" + key + ":" + hex.EncodeToString(h.Sum(nil))
 	case appSyncRuleID, azureSearchRuleID, planetScaleTokenRuleID:
 		h := sha256.New()
 		h.Write(match.Snippet.Before)

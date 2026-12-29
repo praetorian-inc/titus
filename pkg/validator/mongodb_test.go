@@ -2,11 +2,17 @@ package validator
 
 import (
 	"context"
+	"errors"
+	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/praetorian-inc/titus/pkg/matcher"
+	"github.com/praetorian-inc/titus/pkg/rule"
 	"github.com/praetorian-inc/titus/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 func TestMongoDBValidator_CanValidate(t *testing.T) {
@@ -33,12 +39,12 @@ func TestMongoDBValidator_ExtractURI_NamedGroups(t *testing.T) {
 			"host":     []byte("cluster0.example.mongodb.net"),
 		},
 	})
-	assert.Equal(t, "mongodb://admin:s3cret@cluster0.example.mongodb.net/", uri)
+	assert.Equal(t, "mongodb://"+url.UserPassword("admin", "s3cret").String()+"@cluster0.example.mongodb.net", uri)
 }
 
 func TestMongoDBValidator_ExtractURI_FullCapture(t *testing.T) {
 	v := NewMongoDBValidator()
-	raw := "mongodb+srv://user:pass@cluster0.mongodb.net/test"
+	raw := "mongodb+srv://" + url.UserPassword("user", "pass").String() + "@cluster0.mongodb.net/test"
 	uri := v.extractURI(&types.Match{
 		Groups: [][]byte{[]byte(raw)},
 	})
@@ -91,31 +97,62 @@ func TestMongoDBValidator_NoURI(t *testing.T) {
 	assert.Contains(t, result.Message, "no connection string")
 }
 
-func TestMongoDBValidator_ConnectionError(t *testing.T) {
-	v := NewMongoDBValidator()
-	result, err := v.Validate(context.Background(), &types.Match{
-		NamedGroups: map[string][]byte{
-			"username": []byte("user"),
-			"password": []byte("pass"),
-			"host":     []byte("nonexistent.example.com"),
-		},
-	})
-	require.NoError(t, err)
-	assert.Equal(t, types.StatusUndetermined, result.Status)
+func TestMongoDBValidator_MatchedURIs(t *testing.T) {
+	for _, tc := range []struct{ file, ruleID, scheme, target string }{
+		{"mongo", "np.mongodb.1", "mongodb+srv", "cluster.test/records?authSource=admin&replicaSet=myRepl"},
+		{"mongo", "np.mongodb.1", "mongodb", "one.test:27017,two.test:27018/?replicaSet=myRepl"},
+		{"mongo", "np.mongodb.1", "mongodb", "db.test:27017"},
+		{"mongodb", "kingfisher.mongodb.3", "mongodb+srv", "cluster.test/test?retryWrites=true&w=majority"},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			rules, err := rule.NewLoader().LoadRulesFromFileMulti("../rule/rules/" + tc.file + ".yml")
+			require.NoError(t, err)
+			var selected []*types.Rule
+			for _, r := range rules {
+				if r.ID == tc.ruleID {
+					selected = append(selected, r)
+				}
+			}
+			require.Len(t, selected, 1)
+			m, err := matcher.New(matcher.Config{Rules: selected, ContextLines: 2})
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, m.Close()) })
+			uri := tc.scheme + "://" + url.UserPassword("admin", "D1fficultP@ssw0rd").String() + "@" + tc.target
+			hits, err := m.Match([]byte(`uri: "` + uri + `"`))
+			require.NoError(t, err)
+			require.Len(t, hits, 1)
+			got := NewMongoDBValidator().extractURI(hits[0])
+			require.Equal(t, uri, got)
+			require.True(t, safeMongoURI(got))
+		})
+	}
 }
 
-func TestMongoDBValidator_HostFromURI(t *testing.T) {
-	v := NewMongoDBValidator()
-	tests := []struct {
-		uri  string
-		want string
-	}{
-		{"mongodb://user:pass@db.example.com:27017/test", "db.example.com"},
-		{"mongodb+srv://user:pass@cluster0.mongodb.net/", "cluster0.mongodb.net"},
-		{"mongodb://user:pass@host1.com:27017,host2.com:27017/", "host1.com"},
-		{"mongodb://user:pass@single/", "single"},
+func TestMongoDBValidator_RejectsUnsafeURIs(t *testing.T) {
+	credentials := url.UserPassword("test", "password").String() + "@"
+	for _, target := range []string{
+		"db.test,localhost:27017", "db.test,[::1]:27017", "%2Ftmp%2Fdb.sock",
+		"db.test/?tlsCAFile=/tmp/ca", "db.test/?tlsInsecure=true",
+		"db.test/?authMechanism=MONGODB-AWS", "db.test/?tls=false",
+	} {
+		require.False(t, safeMongoURI("mongodb+srv://"+credentials+target), target)
 	}
-	for _, tt := range tests {
-		assert.Equal(t, tt.want, v.hostFromURI(tt.uri), tt.uri)
+	require.False(t, safeMongoURI("mongodb://db.test/"))
+}
+
+func TestMongoDBValidator_ClassifiesErrorsWithoutEchoingCredentials(t *testing.T) {
+	v := NewMongoDBValidator()
+	for _, tc := range []struct {
+		err  error
+		want types.ValidationStatus
+	}{
+		{mongo.CommandError{Code: 18, Message: "sensitive"}, types.StatusInvalid},
+		{errors.New("auth error: sensitive"), types.StatusUndetermined},
+		{errors.New("connection failed: sensitive"), types.StatusUndetermined},
+	} {
+		result, err := v.analyzeError(tc.err)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, result.Status)
+		require.False(t, strings.Contains(result.Message, "sensitive"))
 	}
 }
