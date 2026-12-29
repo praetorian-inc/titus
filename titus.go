@@ -375,22 +375,9 @@ func (s *Scanner) ScanString(content string) ([]*Match, error) {
 	return s.ScanBytes([]byte(content))
 }
 
-// ScanBytes scans raw bytes for secrets and returns all matches.
+// ScanBytes scans raw bytes and reports 1-based source lines and byte columns.
 func (s *Scanner) ScanBytes(content []byte) ([]*Match, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	matches, err := s.matcher.Match(content)
-	if err != nil {
-		return nil, err
-	}
-
-	// Validate matches if enabled
-	if s.validationEngine != nil && len(matches) > 0 {
-		s.validateMatches(context.Background(), matches)
-	}
-
-	return matches, nil
+	return s.ScanBytesWithContext(context.Background(), content)
 }
 
 // ScanFile reads and scans a file for secrets.
@@ -420,6 +407,7 @@ func (s *Scanner) ScanBytesWithContext(ctx context.Context, content []byte) ([]*
 	if err != nil {
 		return nil, err
 	}
+	types.PopulateSourcePositions(content, matches)
 
 	// Validate matches if enabled
 	if s.validationEngine != nil && len(matches) > 0 {
@@ -568,7 +556,7 @@ func createValidationEngine(workers int) *validator.Engine {
 	return validator.NewDefaultEngine(workers)
 }
 
-// LoadRulesFromFile loads detection rules from a YAML file.
+// LoadRulesFromFile loads every detection rule from one YAML file.
 // Use this with WithRules to create a scanner with custom rules.
 //
 // Example:
@@ -579,12 +567,7 @@ func createValidationEngine(workers int) *validator.Engine {
 //	}
 //	scanner, err := titus.NewScanner(titus.WithRules(rules))
 func LoadRulesFromFile(path string) ([]*Rule, error) {
-	loader := rule.NewLoader()
-	r, err := loader.LoadRuleFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return []*Rule{r}, nil
+	return rule.NewLoader().LoadRulesFromFileMulti(path)
 }
 
 // LoadBuiltinRules returns the full catalog, including noisy rules.

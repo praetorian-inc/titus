@@ -89,6 +89,25 @@ func TestScanString(t *testing.T) {
 	}
 }
 
+func TestSDKSourcePositions(t *testing.T) {
+	scanner, err := NewScanner(WithRules([]*Rule{{ID: "test.marker", Pattern: `(marker[0-9]+)`}}))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, scanner.Close()) })
+	const input = "header\r\nπ marker1\nmarker22"
+	matches, err := scanner.ScanString(input)
+	require.NoError(t, err)
+	require.Len(t, matches, 2)
+	assert.Equal(t, 2, matches[0].Location.Source.Start.Line)
+	assert.Equal(t, 4, matches[0].Location.Source.Start.Column)
+	assert.Equal(t, 11, matches[0].Location.Source.End.Column)
+	findings, err := scanner.ScanBytesWithFindings(t.Context(), []byte(input))
+	require.NoError(t, err)
+	require.Len(t, findings, 2)
+	require.Len(t, findings[1].Matches, 1)
+	assert.Equal(t, 3, findings[1].Matches[0].Location.Source.Start.Line)
+	assert.Equal(t, 1, findings[1].Matches[0].Location.Source.Start.Column)
+}
+
 func TestScanBytes(t *testing.T) {
 	scanner, err := NewScanner()
 	require.NoError(t, err)

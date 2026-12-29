@@ -365,7 +365,7 @@ func main() {
     for _, match := range matches {
         fmt.Printf("%s (rule: %s) at line %d\n",
             match.RuleName, match.RuleID,
-            match.Location.SourceSpan.Start.Line,
+            match.Location.Source.Start.Line,
         )
     }
 }
@@ -375,14 +375,14 @@ The library also supports scanning bytes and files, validating detected secrets,
 
 ```go
 // Scan a file for leaked credentials
-matches, err := scanner.ScanFile("/path/to/config.json")
+fileMatches, err := scanner.ScanFile("/path/to/config.json")
 
 // Enable validation to check if detected secrets are live
-scanner, err := titus.NewScanner(titus.WithValidation())
+validatingScanner, err := titus.NewScanner(titus.WithValidation())
 
 // Load custom detection rules for organization-specific secrets
 rules, err := titus.LoadRulesFromFile("/path/to/rules.yaml")
-scanner, err := titus.NewScanner(titus.WithRules(rules))
+customScanner, err := titus.NewScanner(titus.WithRules(rules))
 ```
 
 See [docs/library-usage.md](docs/library-usage.md) for the full API reference, concurrency patterns, and more examples.
