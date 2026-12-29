@@ -39,24 +39,26 @@ func TestExtractAtlasDigestCredentials_MissingPubKey(t *testing.T) {
 	assert.False(t, ok, "should return false when PUBKEY is missing")
 }
 
-func TestExtractAtlasServiceAccountToken_Present(t *testing.T) {
+func TestExtractAtlasServiceAccountCredentials_Present(t *testing.T) {
 	m := &types.Match{
 		Snippet: types.Snippet{
+			After:    []byte("\nclient_id=mdb_sa_id_example"),
 			Matching: []byte("mdb_sa_sk_BdIX_jLzut2WTgglKzKvSgWMDDj5hEoTqdwOyLOL"),
 		},
 	}
-	token, ok := atlas.ExtractServiceAccountToken(m)
+	id, token, ok := atlas.ExtractServiceAccountCredentials(m)
 	assert.True(t, ok)
+	assert.Equal(t, "mdb_sa_id_example", id)
 	assert.Equal(t, "mdb_sa_sk_BdIX_jLzut2WTgglKzKvSgWMDDj5hEoTqdwOyLOL", token)
 }
 
-func TestExtractAtlasServiceAccountToken_Empty(t *testing.T) {
+func TestExtractAtlasServiceAccountCredentials_Empty(t *testing.T) {
 	m := &types.Match{
 		Snippet: types.Snippet{
 			Matching: []byte(""),
 		},
 	}
-	_, ok := atlas.ExtractServiceAccountToken(m)
+	_, _, ok := atlas.ExtractServiceAccountCredentials(m)
 	assert.False(t, ok)
 }
 
@@ -116,6 +118,7 @@ func atlasServiceAccountTestMatch() *types.Match {
 	return &types.Match{
 		RuleID: "kingfisher.mongodb.4",
 		Snippet: types.Snippet{
+			Before:   []byte("client_id=mdb_sa_id_example\n"),
 			Matching: []byte("mdb_sa_sk_BdIX_jLzut2WTgglKzKvSgWMDDj5hEoTqdwOyLOL"),
 		},
 	}
@@ -229,6 +232,7 @@ func TestClientFromMatch_UnknownRuleID_ReturnsNil(t *testing.T) {
 	m := &types.Match{
 		RuleID: "unknown.rule.99",
 	}
-	client := atlas.ClientFromMatch(context.Background(), m, nil)
+	client, err := atlas.ClientFromMatch(context.Background(), m, nil)
+	require.NoError(t, err)
 	assert.Nil(t, client)
 }

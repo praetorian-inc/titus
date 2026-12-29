@@ -66,7 +66,7 @@ func matchCacheKey(match *types.Match, secret []byte) string {
 			h.Write([]byte{0})
 		}
 		return match.RuleID + ":" + key + ":" + hex.EncodeToString(h.Sum(nil))
-	case appSyncRuleID, azureSearchRuleID, planetScaleTokenRuleID:
+	case appSyncRuleID, azureSearchRuleID, planetScaleTokenRuleID, "kingfisher.mongodb.1", "kingfisher.mongodb.4":
 		h := sha256.New()
 		h.Write(match.Snippet.Before)
 		h.Write(match.Snippet.Matching)
