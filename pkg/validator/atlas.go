@@ -36,7 +36,7 @@ func (v *AtlasValidator) Validate(ctx context.Context, match *types.Match) (*typ
 			if match != nil && match.RuleID == "kingfisher.mongodb.4" {
 				message = "cannot extract Atlas credentials: need one service account client ID (mdb_sa_id_) and its secret"
 			}
-			return types.NewValidationResult(types.StatusUndetermined, 0, message), nil
+			return missingInput(message), nil
 		}
 		_, err = client.ListProjects(ctx)
 	}
