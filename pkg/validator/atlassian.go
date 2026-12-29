@@ -60,12 +60,7 @@ func (v *AtlassianValidator) Validate(ctx context.Context, match *types.Match) (
 	// Extract credentials
 	domain, email, token, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build request to Atlassian API (myself is lightweight and confirms identity)
@@ -121,7 +116,7 @@ func (v *AtlassianValidator) Validate(ctx context.Context, match *types.Match) (
 func (v *AtlassianValidator) extractCredentials(match *types.Match) (domain, email, token string, err error) {
 	// Extract token from named groups
 	if match.NamedGroups == nil {
-		return "", "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", "", fmt.Errorf("no named capture groups: need token, Atlassian domain and email")
 	}
 
 	tokenBytes, hasToken := match.NamedGroups["token"]

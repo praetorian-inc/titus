@@ -106,11 +106,7 @@ func (v *ConfluentValidator) CanValidate(ruleID string) bool {
 func (v *ConfluentValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	clientID, secret, err := v.extractCredentials(match)
 	if err != nil {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate confluent credentials: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Attempt to extract cluster endpoint and lkc-id from snippet context.

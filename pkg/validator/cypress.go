@@ -50,12 +50,7 @@ func (v *CypressValidator) Validate(ctx context.Context, match *types.Match) (*t
 	// Extract credentials
 	projectID, recordKey, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build JSON request body
@@ -134,7 +129,7 @@ func (v *CypressValidator) Validate(ctx context.Context, match *types.Match) (*t
 func (v *CypressValidator) extractCredentials(match *types.Match) (projectID, recordKey string, err error) {
 	// Extract record key from named groups
 	if match.NamedGroups == nil {
-		return "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", fmt.Errorf("no named capture groups: need key and projectId")
 	}
 
 	keyBytes, hasKey := match.NamedGroups["key"]

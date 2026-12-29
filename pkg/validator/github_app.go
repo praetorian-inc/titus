@@ -43,7 +43,7 @@ func (v *GitHubAppTokenValidator) CanValidate(ruleID string) bool {
 func (v *GitHubAppTokenValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	token := v.extractToken(match)
 	if token == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "token not found in match"), nil
+		return missingInput("token not found in match"), nil
 	}
 
 	if strings.HasPrefix(token, "ghs_") {

@@ -56,12 +56,7 @@ func (v *TwilioValidator) Validate(ctx context.Context, match *types.Match) (*ty
 	// Extract credentials
 	keySID, keySecret, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build request to Twilio API
@@ -118,7 +113,7 @@ func (v *TwilioValidator) Validate(ctx context.Context, match *types.Match) (*ty
 func (v *TwilioValidator) extractCredentials(match *types.Match) (keySID, keySecret string, err error) {
 	// Extract key_sid from named groups
 	if match.NamedGroups == nil {
-		return "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", fmt.Errorf("no named capture groups: need key_sid and secret")
 	}
 
 	keySIDBytes, hasKeySID := match.NamedGroups["key_sid"]

@@ -114,6 +114,7 @@ func TestAtlasServiceAccountContext(t *testing.T) {
 	}))
 	result := <-engine.ValidateAsync(t.Context(), m)
 	require.Equal(t, types.StatusUndetermined, result.Status)
+	require.Equal(t, MissingInputReason, result.Details["reason"])
 	require.Contains(t, result.Message, "client ID")
 	require.NotContains(t, result.Message, secret)
 	require.Zero(t, calls)
@@ -128,10 +129,12 @@ func TestAtlasServiceAccountContext(t *testing.T) {
 	m.Snippet.After = []byte("\nmdb_sa_id_rejected")
 	result = <-engine.ValidateAsync(t.Context(), m)
 	require.Equal(t, types.StatusUndetermined, result.Status)
+	require.Equal(t, MissingInputReason, result.Details["reason"])
 	require.Equal(t, 1, calls, "do not guess between accounts")
 
 	m.Snippet.Before = nil
 	result = <-engine.ValidateAsync(t.Context(), m)
 	require.Equal(t, types.StatusInvalid, result.Status)
+	require.Empty(t, InputWarning(result))
 	require.Equal(t, 2, calls)
 }

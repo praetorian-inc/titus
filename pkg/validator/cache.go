@@ -3,14 +3,17 @@ package validator
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
-// ValidationCache caches validation results by secret value.
-// Key is SHA256(secret_value) for consistent deduplication.
+// ValidationCache stores verdicts by digest. The engine scopes each verdict
+// to a rule and its validation inputs; standalone Get/Set use just the secret.
 type ValidationCache struct {
 	results map[string]*types.ValidationResult
 	mu      sync.RWMutex
@@ -52,27 +55,45 @@ func computeCacheKey(secret []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// Endpoint-bound verdicts must not mask missing or conflicting endpoints on
-// the next occurrence of the same key. Hash the same bytes uniqueEndpoint reads.
-func matchCacheKey(match *types.Match, secret []byte) string {
-	key := computeCacheKey(secret)
-	switch match.RuleID {
-	case "np.redis.1", "np.redis.2", "np.mongodb.1", "kingfisher.mongodb.3":
-		// Passwords are not unique across users or servers. The text
-		// following a match can also select the port or auth database.
-		h := sha256.New()
-		for _, field := range [][]byte{match.NamedGroups["username"], match.NamedGroups["host"], match.NamedGroups["port"], match.Snippet.Matching, match.Snippet.After} {
-			h.Write(field)
-			h.Write([]byte{0})
-		}
-		return match.RuleID + ":" + key + ":" + hex.EncodeToString(h.Sum(nil))
-	case appSyncRuleID, azureSearchRuleID, planetScaleTokenRuleID, "kingfisher.mongodb.1", "kingfisher.mongodb.4":
-		h := sha256.New()
-		h.Write(match.Snippet.Before)
-		h.Write(match.Snippet.Matching)
-		h.Write(match.Snippet.After)
-		return match.RuleID + ":" + key + ":" + hex.EncodeToString(h.Sum(nil))
-	default:
-		return key
+// A missing endpoint or companion credential must not mask a later complete
+// match, or vice versa. Lengths keep arbitrary binary captures unambiguous.
+func matchCacheKey(match *types.Match, v Validator) string {
+	h := sha256.New()
+	var size [8]byte
+	writeSize := func(n int) {
+		binary.LittleEndian.PutUint64(size[:], uint64(n))
+		h.Write(size[:])
 	}
+	write := func(field []byte) {
+		writeSize(len(field))
+		h.Write(field)
+	}
+	write([]byte(match.RuleID))
+	writeSize(len(match.Groups))
+	for _, value := range match.Groups {
+		write(value)
+	}
+	writeSize(len(match.NamedGroups))
+	if len(match.NamedGroups) == 1 {
+		for name, value := range match.NamedGroups {
+			write([]byte(name))
+			write(value)
+		}
+	} else {
+		for _, name := range slices.Sorted(maps.Keys(match.NamedGroups)) {
+			write([]byte(name))
+			write(match.NamedGroups[name])
+		}
+	}
+	// These validators consult only captures. Keep their cross-file cache hits,
+	// but include snippet context by default for new and custom validators.
+	switch v.(type) {
+	case *HTTPValidator, *AzureStorageValidator, *PostgresValidator, *RabbitMQValidator,
+		*BucketValidator, *SentryDSNValidator, *MySQLValidator, *GitHubAppTokenValidator:
+	default:
+		write(match.Snippet.Before)
+		write(match.Snippet.Matching)
+		write(match.Snippet.After)
+	}
+	return string(h.Sum(nil))
 }

@@ -62,7 +62,7 @@ func (v *PubNubValidator) Validate(ctx context.Context, match *types.Match) (*ty
 func (v *PubNubValidator) validateSubKey(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	subKey := extractPositionalGroup(match)
 	if subKey == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot extract subscription key"), nil
+		return missingInput("cannot extract subscription key"), nil
 	}
 
 	url := fmt.Sprintf("https://ps.pndsn.com/v2/objects/%s/uuids/titus_validate", subKey)
@@ -73,14 +73,13 @@ func (v *PubNubValidator) validateSubKey(ctx context.Context, match *types.Match
 func (v *PubNubValidator) validatePubKey(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	pubKey := extractPositionalGroup(match)
 	if pubKey == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot extract publish key"), nil
+		return missingInput("cannot extract publish key"), nil
 	}
 
 	// Search snippet for subscription key
 	subKey := searchSnippet(match.Snippet, pubnubSubKeyPatterns)
 	if subKey == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			"partial credentials: found publish key but subscription key not in context"), nil
+		return missingInput("partial credentials: found publish key but subscription key not in context"), nil
 	}
 
 	url := fmt.Sprintf("https://ps.pndsn.com/publish/%s/%s/0/titus_validate/0/%%22ping%%22?uuid=titus_validate", pubKey, subKey)

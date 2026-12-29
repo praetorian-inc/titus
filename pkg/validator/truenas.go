@@ -61,21 +61,13 @@ func (v *TrueNASValidator) Validate(ctx context.Context, match *types.Match) (*t
 	// Extract token from named groups or capture groups
 	token := v.extractToken(match)
 	if token == "" {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			"token not found in match",
-		), nil
+		return missingInput("token not found in match"), nil
 	}
 
 	// Search snippet context for TrueNAS instance URL
 	baseURL := v.extractURL(match)
 	if baseURL == "" {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			"partial credentials: found API key but TrueNAS instance URL not in context",
-		), nil
+		return missingInput("partial credentials: found API key but TrueNAS instance URL not in context"), nil
 	}
 
 	// If extracted from a WebSocket URL (ws://host), the result is just the host.

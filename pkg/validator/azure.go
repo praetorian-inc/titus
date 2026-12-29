@@ -32,15 +32,14 @@ func (v *AzureStorageValidator) CanValidate(ruleID string) bool {
 func (v *AzureStorageValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	// Extract credentials from named capture groups
 	if match.NamedGroups == nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no named capture groups"), nil
+		return missingInput("no named capture groups: need account_name and account_key"), nil
 	}
 
-	accountName, hasName := match.NamedGroups["account_name"]
-	accountKey, hasKey := match.NamedGroups["account_key"]
+	accountName := match.NamedGroups["account_name"]
+	accountKey := match.NamedGroups["account_key"]
 
-	if !hasName || !hasKey {
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			fmt.Sprintf("missing required groups (found: %v)", keysOfBytes(match.NamedGroups))), nil
+	if len(accountName) == 0 || len(accountKey) == 0 {
+		return missingInput("missing required groups: need account_name and account_key"), nil
 	}
 
 	// Pad base64 key if needed
@@ -85,13 +84,4 @@ func isAzureAuthError(err error) bool {
 	return strings.Contains(errStr, "AuthenticationFailed") ||
 		strings.Contains(errStr, "AuthorizationFailure") ||
 		strings.Contains(errStr, "InvalidAuthenticationInfo")
-}
-
-// keysOfBytes returns the keys of a map[string][]byte as a slice (for error messages).
-func keysOfBytes(m map[string][]byte) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	return keys
 }

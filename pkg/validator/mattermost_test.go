@@ -150,7 +150,8 @@ func TestMattermostValidator_Webhook_NoNamedGroups(t *testing.T) {
 	result, err := v.Validate(context.Background(), match)
 	assert.NoError(t, err)
 	assert.Equal(t, types.StatusUndetermined, result.Status)
-	assert.Contains(t, result.Message, "named capture groups")
+	assert.Equal(t, MissingInputReason, result.Details["reason"])
+	assert.Contains(t, result.Message, "webhook URL")
 }
 
 func TestMattermostValidator_Webhook_MissingWebhookGroup(t *testing.T) {

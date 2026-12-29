@@ -70,8 +70,7 @@ func (v *GCPValidator) Validate(ctx context.Context, match *types.Match) (*types
 	case "kingfisher.gcp.1":
 		return v.validateServiceAccount(ctx, match)
 	case "kingfisher.gcp.3":
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			"private key ID alone cannot be validated without the full service account JSON"), nil
+		return missingInput("private key ID alone cannot be validated without the full service account JSON"), nil
 	default:
 		return types.NewValidationResult(types.StatusUndetermined, 0, "unknown rule ID"), nil
 	}
@@ -88,19 +87,12 @@ type gcpServiceAccount struct {
 func (v *GCPValidator) validateServiceAccount(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	jsonBlob := v.extractServiceAccountJSON(match)
 	if jsonBlob == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			"cannot extract service account JSON from match"), nil
+		return missingInput("cannot extract service account JSON from match"), nil
 	}
 
 	sa, err := findServiceAccount([]byte(jsonBlob))
 	if err != nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			fmt.Sprintf("failed to parse service account JSON: %v", err)), nil
-	}
-
-	if sa.ClientEmail == "" || sa.PrivateKey == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0,
-			"service account JSON missing client_email or private_key"), nil
+		return parseFailure(err, "failed to parse service account JSON"), nil
 	}
 
 	tokenURL := v.tokenURL
@@ -225,14 +217,14 @@ func findServiceAccount(data []byte) (*gcpServiceAccount, error) {
 
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("no service account found in JSON")
+		return nil, missingField("no service account found in JSON: need client_email and private_key")
 	}
 	for _, v := range raw {
 		if found, err := findServiceAccount(v); err == nil {
 			return found, nil
 		}
 	}
-	return nil, fmt.Errorf("no service account found in JSON")
+	return nil, missingField("no service account found in JSON: need client_email and private_key")
 }
 
 func (v *GCPValidator) buildJWT(clientEmail, audience, privateKeyPEM string, now time.Time) (string, error) {

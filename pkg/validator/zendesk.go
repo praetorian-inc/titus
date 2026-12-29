@@ -57,12 +57,7 @@ func (v *ZendeskValidator) Validate(ctx context.Context, match *types.Match) (*t
 	// Extract credentials
 	subdomain, email, token, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build request to Zendesk API (users/me is lightweight and requires no ticket scope)
@@ -118,7 +113,7 @@ func (v *ZendeskValidator) Validate(ctx context.Context, match *types.Match) (*t
 func (v *ZendeskValidator) extractCredentials(match *types.Match) (subdomain, email, token string, err error) {
 	// Extract token from named groups
 	if match.NamedGroups == nil {
-		return "", "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", "", fmt.Errorf("no named capture groups: need token, subdomain and email")
 	}
 
 	tokenBytes, hasToken := match.NamedGroups["token"]

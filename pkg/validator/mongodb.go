@@ -36,7 +36,7 @@ func (v *MongoDBValidator) CanValidate(ruleID string) bool {
 func (v *MongoDBValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	uri := v.extractURI(match)
 	if uri == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot validate: no connection string found"), nil
+		return missingInput("no connection string found"), nil
 	}
 
 	if !safeMongoURI(uri) {

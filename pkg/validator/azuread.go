@@ -69,11 +69,7 @@ func (v *AzureADValidator) CanValidate(ruleID string) bool {
 func (v *AzureADValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	clientID, clientSecret, tenantID, err := v.extractCredentials(match)
 	if err != nil {
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	tokenURL := fmt.Sprintf("https://login.microsoftonline.com/%s/oauth2/v2.0/token", tenantID)

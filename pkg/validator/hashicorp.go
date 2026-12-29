@@ -57,12 +57,12 @@ func (v *HashiCorpValidator) Validate(ctx context.Context, match *types.Match) (
 
 	token := extractNamedGroup(match, "token")
 	if token == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "no token found in match"), nil
+		return missingInput("no token found in match"), nil
 	}
 
 	vaultURL := extractVaultURL(match.Snippet)
 	if vaultURL == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "vault server URL not found in context"), nil
+		return missingInput("vault server URL not found in context"), nil
 	}
 
 	if isLoopbackURL(vaultURL) {

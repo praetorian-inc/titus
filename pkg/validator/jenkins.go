@@ -39,7 +39,7 @@ func (v *JenkinsValidator) CanValidate(ruleID string) bool {
 func (v *JenkinsValidator) Validate(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
 	token := v.extractToken(match)
 	if token == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot validate: no token found in match"), nil
+		return missingInput("no token found in match"), nil
 	}
 
 	snippetCtx := v.snippetContext(match)
@@ -50,7 +50,7 @@ func (v *JenkinsValidator) Validate(ctx context.Context, match *types.Match) (*t
 
 	jenkinsURL := extractJenkinsURL(snippetCtx)
 	if jenkinsURL == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot validate: no Jenkins URL found in context"), nil
+		return missingInput("no Jenkins URL found in context"), nil
 	}
 
 	host := extractHostFromURL(jenkinsURL)
@@ -60,7 +60,7 @@ func (v *JenkinsValidator) Validate(ctx context.Context, match *types.Match) (*t
 
 	user := extractJenkinsUser(snippetCtx)
 	if user == "" {
-		return types.NewValidationResult(types.StatusUndetermined, 0, "cannot validate: no Jenkins username found in context"), nil
+		return missingInput("no Jenkins username found in context"), nil
 	}
 
 	apiURL := strings.TrimRight(jenkinsURL, "/") + "/whoAmI/api/json"

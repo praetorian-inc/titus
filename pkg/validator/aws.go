@@ -67,12 +67,7 @@ func (v *AWSValidator) Validate(ctx context.Context, match *types.Match) (*types
 	// Extract credentials
 	keyID, secret, sessionToken, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Get STS client

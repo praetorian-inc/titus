@@ -50,12 +50,7 @@ func (v *AmplitudeValidator) Validate(ctx context.Context, match *types.Match) (
 	// Extract credentials
 	apiKey, secretKey, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build request to Amplitude Export API
@@ -112,7 +107,7 @@ func (v *AmplitudeValidator) Validate(ctx context.Context, match *types.Match) (
 func (v *AmplitudeValidator) extractCredentials(match *types.Match) (apiKey, secretKey string, err error) {
 	// Extract api_key from named groups
 	if match.NamedGroups == nil {
-		return "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", fmt.Errorf("no named capture groups: need api_key and secret key")
 	}
 
 	apiKeyBytes, hasAPIKey := match.NamedGroups["api_key"]

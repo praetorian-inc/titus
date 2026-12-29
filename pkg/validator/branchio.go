@@ -53,12 +53,7 @@ func (v *BranchIOValidator) Validate(ctx context.Context, match *types.Match) (*
 	// Extract credentials
 	key, secret, err := v.extractCredentials(match)
 	if err != nil {
-		// Partial credentials - return undetermined
-		return types.NewValidationResult(
-			types.StatusUndetermined,
-			0,
-			fmt.Sprintf("cannot validate: %v", err),
-		), nil
+		return missingInput(err.Error()), nil
 	}
 
 	// Build request to Branch.io API
@@ -111,7 +106,7 @@ func (v *BranchIOValidator) Validate(ctx context.Context, match *types.Match) (*
 func (v *BranchIOValidator) extractCredentials(match *types.Match) (key, secret string, err error) {
 	// Extract key from named groups
 	if match.NamedGroups == nil {
-		return "", "", fmt.Errorf("no named capture groups in match")
+		return "", "", fmt.Errorf("no named capture groups: need key and branch secret")
 	}
 
 	keyBytes, hasKey := match.NamedGroups["key"]

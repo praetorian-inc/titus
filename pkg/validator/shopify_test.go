@@ -154,7 +154,9 @@ func TestShopifyValidator_Validate_NoNamedGroups(t *testing.T) {
 	result, err := v.Validate(context.Background(), match)
 	assert.NoError(t, err)
 	assert.Equal(t, types.StatusUndetermined, result.Status)
-	assert.Contains(t, result.Message, "named capture groups")
+	assert.Equal(t, MissingInputReason, result.Details["reason"])
+	assert.Contains(t, result.Message, "token")
+	assert.Contains(t, result.Message, "domain")
 }
 
 func TestShopifyValidator_Validate_MissingToken(t *testing.T) {
