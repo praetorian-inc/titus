@@ -130,13 +130,13 @@ func ClientFromMatch(ctx context.Context, m *types.Match, factory ClientFactory)
 			"privateKey": priv,
 		})
 	case "kingfisher.mongodb.4":
-		id, secret, ok := ExtractServiceAccountCredentials(m)
+		id, sk, ok := ExtractServiceAccountCredentials(m)
 		if !ok {
 			return nil, nil
 		}
 		return factory(ctx, "service-account", map[string]string{
 			"clientID":     id,
-			"clientSecret": secret,
+			"clientSecret": sk,
 		})
 	default:
 		return nil, nil
