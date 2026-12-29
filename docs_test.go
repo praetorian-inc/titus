@@ -46,7 +46,7 @@ func TestDocumentedCustomRules(t *testing.T) {
 	require.NoError(t, err)
 	scanner, err := titus.NewScanner(titus.WithRules(rules))
 	require.NoError(t, err)
-	defer scanner.Close()
+	t.Cleanup(func() { require.NoError(t, scanner.Close()) })
 
 	matches, err := scanner.ScanString("widget_prod_a9Zb2XCq84VMs371 widget_dev_9g5Hj38cLpAtsM41")
 	require.NoError(t, err)
