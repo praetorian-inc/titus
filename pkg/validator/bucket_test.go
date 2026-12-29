@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -122,20 +121,27 @@ func TestBucketValidator_GCSFallsBackToGroups(t *testing.T) {
 }
 
 func TestBucketValidator_PathStyleURL(t *testing.T) {
-	v := newBucketValidator("s3", nil, "S3", "s3.amazonaws.com", nil)
+	s3 := newBucketValidator("s3", nil, "S3", "s3.amazonaws.com", nil)
+	gcs := newBucketValidator("gcs", nil, "GCS", "storage.googleapis.com", nil)
 
 	tests := []struct {
+		v     *BucketValidator
 		input string
 		want  string
 	}{
-		{"my-bucket.s3.amazonaws.com", "https://s3.amazonaws.com/my-bucket"},
-		{"dotted.name.s3.amazonaws.com", "https://s3.amazonaws.com/dotted.name"},
-		{"s3.amazonaws.com/path-bucket", "https://s3.amazonaws.com/path-bucket"},
+		{s3, "my-bucket.s3.amazonaws.com", "https://s3.amazonaws.com/my-bucket"},
+		{s3, "dotted.name.s3.amazonaws.com", "https://s3.amazonaws.com/dotted.name"},
+		{s3, "s3.amazonaws.com/path-bucket", "https://s3.amazonaws.com/path-bucket"},
+		{s3, "my-bucket.s3-us-east-2.amazonaws.com", "https://s3-us-east-2.amazonaws.com/my-bucket"},
+		{s3, "dotted.name.s3-eu-west-1.amazonaws.com", "https://s3-eu-west-1.amazonaws.com/dotted.name"},
+		{s3, "s3-us-west-2.amazonaws.com/regional-path", "https://s3-us-west-2.amazonaws.com/regional-path"},
+		{gcs, "my-bucket.storage.googleapis.com", "https://storage.googleapis.com/my-bucket"},
+		{gcs, "storage.googleapis.com/gcs-path", "https://storage.googleapis.com/gcs-path"},
 	}
 	for _, tt := range tests {
-		got := v.pathStyleURL(tt.input)
-		if !strings.HasPrefix(got, tt.want) {
-			t.Errorf("pathStyleURL(%q) = %q, want prefix %q", tt.input, got, tt.want)
+		got := tt.v.pathStyleURL(tt.input)
+		if got != tt.want {
+			t.Errorf("pathStyleURL(%q) = %q, want %q", tt.input, got, tt.want)
 		}
 	}
 }

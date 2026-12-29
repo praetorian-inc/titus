@@ -82,10 +82,21 @@ func (v *BucketValidator) Validate(ctx context.Context, match *types.Match) (*ty
 
 // pathStyleURL converts a captured bucket URL to path-style HTTPS.
 // Subdomain-style "bucket.s3.amazonaws.com" becomes "https://s3.amazonaws.com/bucket".
+// Regional variants like "bucket.s3-us-east-2.amazonaws.com" are preserved as
+// "https://s3-us-east-2.amazonaws.com/bucket".
 // Path-style "s3.amazonaws.com/bucket" stays as-is.
 func (v *BucketValidator) pathStyleURL(raw string) string {
 	if strings.Contains(raw, "/") {
 		return "https://" + raw
+	}
+	// Split bucket from service host. The domain suffix (.amazonaws.com,
+	// .googleapis.com) is constant; the service segment before it (s3,
+	// s3-us-east-2, storage) varies for regional endpoints.
+	domainSuffix := v.host[strings.Index(v.host, "."):]
+	if i := strings.LastIndex(raw, domainSuffix); i > 0 {
+		if j := strings.LastIndex(raw[:i], "."); j >= 0 {
+			return "https://" + raw[j+1:] + "/" + raw[:j]
+		}
 	}
 	bucket := strings.TrimSuffix(raw, "."+v.host)
 	return "https://" + v.host + "/" + bucket
