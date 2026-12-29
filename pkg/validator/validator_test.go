@@ -50,3 +50,10 @@ func TestValidator_Interface(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, types.StatusValid, result.Status)
 }
+
+func TestDefaultEngineRecognizesBucketRules(t *testing.T) {
+	engine := NewDefaultEngine(1)
+	for _, id := range []string{"np.gcs.1", "np.gcs.2", "np.s3.1", "np.s3.2"} {
+		assert.True(t, engine.CanValidate(id), id)
+	}
+}

@@ -41,6 +41,7 @@ func NewDefaultEngine(workers int) *Engine {
 	validators = append(validators, NewConfluentValidator())
 	validators = append(validators, NewLookerValidator())
 	validators = append(validators, NewGCPValidator())
+	validators = append(validators, NewGCSValidator())
 	validators = append(validators, NewFreshdeskValidator())
 	validators = append(validators, NewHashiCorpValidator())
 	validators = append(validators, NewCoverallsValidator())
