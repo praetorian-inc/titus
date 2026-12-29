@@ -107,13 +107,20 @@ func (s *SQLiteStore) AddMatch(m *types.Match) error {
 	if err != nil {
 		return fmt.Errorf("serializing groups: %w", err)
 	}
-	var validationStatus, validationMessage, validationTimestamp sql.NullString
+	var validationStatus, validationMessage, validationTimestamp, validationDetails sql.NullString
 	var validationConfidence sql.NullFloat64
 	if m.ValidationResult != nil {
 		validationStatus = sql.NullString{String: string(m.ValidationResult.Status), Valid: true}
 		validationConfidence = sql.NullFloat64{Float64: m.ValidationResult.Confidence, Valid: true}
 		validationMessage = sql.NullString{String: m.ValidationResult.Message, Valid: true}
 		validationTimestamp = sql.NullString{String: m.ValidationResult.ValidatedAt.Format(time.RFC3339), Valid: true}
+		if len(m.ValidationResult.Details) != 0 {
+			data, err := json.Marshal(m.ValidationResult.Details)
+			if err != nil {
+				return fmt.Errorf("serializing validation details: %w", err)
+			}
+			validationDetails = sql.NullString{String: string(data), Valid: true}
+		}
 	}
 
 	// Extract line/column from m.Location.Source
@@ -143,12 +150,12 @@ func (s *SQLiteStore) AddMatch(m *types.Match) error {
 	_, err = s.e.Exec(`INSERT OR IGNORE INTO matches (
 		blob_id, rule_id, structural_id, offset_start, offset_end,
 		snippet_before, snippet_matching, snippet_after, groups_json,
-		validation_status, validation_confidence, validation_message, validation_timestamp,
+		validation_status, validation_confidence, validation_message, validation_timestamp, validation_details_json,
 		finding_structural_id, named_groups_json, start_line, start_column, end_line, end_column
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.BlobID.Hex(), m.RuleID, m.StructuralID, m.Location.Offset.Start, m.Location.Offset.End,
 		m.Snippet.Before, m.Snippet.Matching, m.Snippet.After, groupsJSON,
-		validationStatus, validationConfidence, validationMessage, validationTimestamp,
+		validationStatus, validationConfidence, validationMessage, validationTimestamp, validationDetails,
 		m.FindingID, namedGroups, startLine, startColumn, endLine, endColumn)
 	return err
 }
@@ -166,7 +173,7 @@ func (s *SQLiteStore) HasMatches(blobID types.BlobID) (bool, error) {
 
 const selectMatches = `SELECT m.blob_id, m.rule_id, r.name, m.structural_id, m.offset_start, m.offset_end,
 	m.snippet_before, m.snippet_matching, m.snippet_after, m.groups_json,
-	m.validation_status, m.validation_confidence, m.validation_message, m.validation_timestamp,
+	m.validation_status, m.validation_confidence, m.validation_message, m.validation_timestamp, m.validation_details_json,
 	m.finding_structural_id, m.named_groups_json, m.start_line, m.start_column, m.end_line, m.end_column
 	FROM matches m JOIN rules r ON m.rule_id = r.id`
 
@@ -723,13 +730,13 @@ func scanMatches(rows *sql.Rows) ([]*types.Match, error) {
 		var blobIDHex string
 		var groupsJSON sql.NullString
 		var snippetBefore, snippetMatching, snippetAfter []byte
-		var validationStatus, validationMessage, validationTimestamp sql.NullString
+		var validationStatus, validationMessage, validationTimestamp, validationDetails sql.NullString
 		var validationConfidence sql.NullFloat64
 		var findingID, namedGroups sql.NullString
 		var startLine, startColumn, endLine, endColumn sql.NullInt64
 		err := rows.Scan(&blobIDHex, &m.RuleID, &m.RuleName, &m.StructuralID, &m.Location.Offset.Start, &m.Location.Offset.End,
 			&snippetBefore, &snippetMatching, &snippetAfter, &groupsJSON,
-			&validationStatus, &validationConfidence, &validationMessage, &validationTimestamp,
+			&validationStatus, &validationConfidence, &validationMessage, &validationTimestamp, &validationDetails,
 			&findingID, &namedGroups, &startLine, &startColumn, &endLine, &endColumn)
 		if err != nil {
 			return nil, err
@@ -753,6 +760,11 @@ func scanMatches(rows *sql.Rows) ([]*types.Match, error) {
 			}
 			if validationTimestamp.Valid {
 				m.ValidationResult.ValidatedAt, _ = time.Parse(time.RFC3339, validationTimestamp.String)
+			}
+			if validationDetails.Valid {
+				if err := json.Unmarshal([]byte(validationDetails.String), &m.ValidationResult.Details); err != nil {
+					return nil, fmt.Errorf("decoding validation details for match %s: %w", m.StructuralID, err)
+				}
 			}
 		}
 		// Populate m.Location.Source from the line/column values

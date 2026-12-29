@@ -113,6 +113,7 @@ func createMatchesTable(db *sql.DB) error {
 			validation_confidence REAL,
 			validation_message TEXT,
 			validation_timestamp TEXT,
+			validation_details_json TEXT,
 			finding_id INTEGER,
 			finding_structural_id TEXT,
 			named_groups_json TEXT,
@@ -126,8 +127,8 @@ func createMatchesTable(db *sql.DB) error {
 		return err
 	}
 	// Keep the legacy integer finding_id distinct from Titus's content ID.
-	// Existing rows have no recorded capture names or content ID.
-	for _, col := range []string{"finding_structural_id", "named_groups_json"} {
+	// Earlier datastores lack capture names, content IDs or validation details.
+	for _, col := range []string{"finding_structural_id", "named_groups_json", "validation_details_json"} {
 		_, err := db.Exec("ALTER TABLE matches ADD COLUMN " + col + " TEXT")
 		if err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 			return fmt.Errorf("adding matches.%s: %w", col, err)

@@ -85,9 +85,12 @@ func matchCacheKey(match *types.Match, v Validator) string {
 			write(match.NamedGroups[name])
 		}
 	}
-	// HTTP templates use only captures. Retain cross-file deduplication for
-	// those tokens; Go validators can also read any part of the snippet.
-	if _, httpOnly := v.(*HTTPValidator); !httpOnly {
+	// These validators consult only captures. Keep their cross-file cache hits,
+	// but include snippet context by default for new and custom validators.
+	switch v.(type) {
+	case *HTTPValidator, *AzureStorageValidator, *PostgresValidator, *RabbitMQValidator,
+		*BucketValidator, *SentryDSNValidator, *MySQLValidator, *GitHubAppTokenValidator:
+	default:
 		write(match.Snippet.Before)
 		write(match.Snippet.Matching)
 		write(match.Snippet.After)

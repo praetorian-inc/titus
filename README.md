@@ -242,7 +242,9 @@ titus scan path/to/code --validate
 
 Validation runs concurrently (4 workers by default, configurable with `--validate-workers`). Results are `valid`, `invalid`, or `undetermined`.
 
-When a validator needs more information, `scan --validate` and `analyze` print a warning to stderr once per rule and missing input. For example, a PlanetScale service token needs its service token ID in the surrounding snippet. The finding remains `undetermined`, not `invalid`. In JSON, check `validation_result.details.reason` for `missing_input` and `validation_result.message` for the required fields. `manual_validation` means Titus can only explain how to check the credential manually, as with Jamf Pro.
+When a validator needs more information, `scan --validate` and `analyze` print a warning to stderr once per rule and missing input. For example, a PlanetScale service token needs its service token ID in the surrounding snippet. The finding remains `undetermined`, not `invalid`.
+
+In JSON, look under `[].validation_result` for `scan` or `findings[].validation` for `analyze`. If `details.reason` is `missing_input`, `message` names the missing information. `manual_validation` means Titus can only explain how to check the credential manually, as with Jamf Pro.
 
 AppSync and Azure Search keys are checked only when the surrounding snippet identifies one distinct service endpoint (including the index for Azure Search). Missing or ambiguous endpoints and HTTP redirects leave the result unknown; Titus does not follow redirects with these keys.
 

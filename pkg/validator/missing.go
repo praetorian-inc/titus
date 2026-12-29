@@ -6,15 +6,15 @@ import "github.com/praetorian-inc/titus/pkg/types"
 // or a provider failure. Message explains which inputs the validator needs.
 const MissingInputReason = "missing_input"
 
-// Detection-only credentials may need manual verification. Keep this distinct
-// from missing input: adding context cannot enable a validator we don't have.
-const manualReason = "manual_validation"
+// ManualValidationReason means the credential needs a manual check. Adding
+// context cannot enable a validator we don't have.
+const ManualValidationReason = "manual_validation"
 
 func unavailable(ruleID string) *types.ValidationResult {
 	if ruleID == "np.jamf.1" {
 		r := types.NewValidationResult(types.StatusUndetermined, 0,
 			"verify manually with the Jamf Pro instance URL; client secrets need a client ID and passwords need a username")
-		r.Details["reason"] = manualReason
+		r.Details["reason"] = ManualValidationReason
 		return r
 	}
 	return types.NewValidationResult(types.StatusUndetermined, 0, "no validator available")
@@ -24,7 +24,7 @@ func unavailable(ruleID string) *types.ValidationResult {
 func InputWarning(r *types.ValidationResult) string {
 	if r != nil && r.Status == types.StatusUndetermined {
 		switch r.Details["reason"] {
-		case MissingInputReason, manualReason:
+		case MissingInputReason, ManualValidationReason:
 			return r.Message
 		}
 	}

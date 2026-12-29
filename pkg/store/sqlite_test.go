@@ -616,8 +616,8 @@ func TestSQLiteMatchMetadataAcrossUpgradeAndReopen(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO rules VALUES ('test', 'Test', 'marker', 'rule')`)
 	require.NoError(t, err)
-	_, err = db.Exec(`INSERT INTO matches (blob_id, rule_id, structural_id, offset_start, offset_end, finding_id)
-		VALUES (?, 'test', 'old', 0, 1, 42)`, blob.Hex())
+	_, err = db.Exec(`INSERT INTO matches (blob_id, rule_id, structural_id, offset_start, offset_end, finding_id, validation_status)
+		VALUES (?, 'test', 'old', 0, 1, 42, 'invalid')`, blob.Hex())
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
@@ -626,9 +626,12 @@ func TestSQLiteMatchMetadataAcrossUpgradeAndReopen(t *testing.T) {
 	named := map[string][]byte{"label": []byte("marker"), "number": {0, 0xff, 1}}
 	groups := [][]byte{named["label"], named["number"]}
 	id := types.ComputeFindingID("rule", groups)
+	validation := types.NewValidationResult(types.StatusUndetermined, 0, "need client ID")
+	validation.Details["reason"] = "missing_input"
 	require.NoError(t, s.AddMatch(&types.Match{
 		BlobID: blob, RuleID: "test", StructuralID: "new", FindingID: id,
 		Groups: groups, NamedGroups: named,
+		ValidationResult: validation,
 	}))
 	require.NoError(t, s.Close())
 
@@ -644,6 +647,11 @@ func TestSQLiteMatchMetadataAcrossUpgradeAndReopen(t *testing.T) {
 		require.NotNil(t, byID["new"])
 		assert.Empty(t, byID["old"].FindingID)
 		assert.Nil(t, byID["old"].NamedGroups)
+		require.NotNil(t, byID["old"].ValidationResult)
+		assert.Equal(t, types.StatusInvalid, byID["old"].ValidationResult.Status)
+		assert.Empty(t, byID["old"].ValidationResult.Details)
+		require.NotNil(t, byID["new"].ValidationResult)
+		assert.Equal(t, validation.Details, byID["new"].ValidationResult.Details)
 		assert.Equal(t, id, byID["new"].FindingID)
 		assert.Equal(t, named, byID["new"].NamedGroups)
 		assert.Equal(t, groups, byID["new"].Groups)
