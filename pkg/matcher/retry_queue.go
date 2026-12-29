@@ -13,6 +13,22 @@ const (
 	retryByteCap  = 256 << 20
 )
 
+func (s *Session) allowRetry(ruleID string, warnf func(string, ...any)) bool {
+	s.mu.Lock()
+	if s.timeouts == nil {
+		s.timeouts = make(map[string]int)
+	}
+	s.timeouts[ruleID]++
+	count := s.timeouts[ruleID]
+	s.mu.Unlock()
+
+	if count == retryBlacklistThreshold && warnf != nil {
+		warnf("[warn] rule %s retries disabled after %d timeouts (likely catastrophic backtracking)\n",
+			ruleID, retryBlacklistThreshold)
+	}
+	return count < retryBlacklistThreshold
+}
+
 // retryQueue owns timed-out inputs until the workers join and DrainTimedOut runs.
 type retryQueue struct {
 	retryMu      sync.Mutex

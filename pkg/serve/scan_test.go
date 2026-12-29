@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -65,7 +69,7 @@ func TestServeVerdictsAndScoresAreRequestLocal(t *testing.T) {
 		},
 	}, provider.Client())
 	responses := runRequests(t, validator.NewEngine(1, v), `
-{"type":"scan","payload":{"content":"marker=sample marker=sample","source":"A","validate":true,"score":true,"accessibility":"private"}}
+{"type":"scan","payload":{"content":"a\nb\nc\nmarker=sample\nd\ne\nf\na\nb\nc\nmarker=sample\nd\ne\nf\nother endpoint\nmarker=sample","source":"A","validate":true,"score":true,"accessibility":"private"}}
 {"type":"scan","payload":{"content":"marker=sample","source":"B"}}
 {"type":"scan_batch","payload":{"items":[{"content":"marker=sample","source":"B"},{"content":"clean"},{"content":"marker=sample","source":"A"}],"validate":true,"score":true}}
 {"type":"validate","payload":{"rule_id":"local.marker","secret":"sample"}}
@@ -77,11 +81,12 @@ func TestServeVerdictsAndScoresAreRequestLocal(t *testing.T) {
 	}
 	var a scanner.ScanResult
 	require.NoError(t, json.Unmarshal(responses[0].Data, &a))
-	require.Len(t, a.Matches, 2)
+	require.Len(t, a.Matches, 3)
 	require.Len(t, a.Scores, 1)
-	for _, hit := range a.Matches {
+	for i, want := range []types.ValidationStatus{types.StatusValid, types.StatusValid, types.StatusInvalid} {
+		hit := a.Matches[i]
 		require.NotNil(t, hit.ValidationResult)
-		require.Equal(t, types.StatusValid, hit.ValidationResult.Status)
+		require.Equal(t, want, hit.ValidationResult.Status)
 		require.NotNil(t, a.Scores[hit.FindingID])
 		require.Equal(t, 48, a.Scores[hit.FindingID].Final)
 	}
@@ -92,7 +97,7 @@ func TestServeVerdictsAndScoresAreRequestLocal(t *testing.T) {
 	require.Equal(t, 2, batch.Total)
 	require.Len(t, batch.Results, 3)
 	require.Empty(t, batch.Results[1].Matches)
-	for i, want := range map[int]types.ValidationStatus{0: types.StatusInvalid, 2: types.StatusValid} {
+	for i, want := range map[int]types.ValidationStatus{0: types.StatusValid, 2: types.StatusInvalid} {
 		r := batch.Results[i]
 		require.Len(t, r.Matches, 1)
 		hit := r.Matches[0]
@@ -101,12 +106,12 @@ func TestServeVerdictsAndScoresAreRequestLocal(t *testing.T) {
 		require.NotNil(t, r.Scores[hit.FindingID])
 		require.Equal(t, 73, r.Scores[hit.FindingID].Final)
 	}
-	for i, want := range []string{"invalid", "valid"} {
+	for i, want := range []string{"valid", "invalid"} {
 		var verdict ValidateResult
 		require.NoError(t, json.Unmarshal(responses[3+i].Data, &verdict))
 		require.Equal(t, want, verdict.Status)
 	}
-	require.Equal(t, int32(5), calls.Load())
+	require.Equal(t, int32(6), calls.Load())
 }
 
 func TestServeInvalidOptionsDoNotPoisonFollowingScans(t *testing.T) {
@@ -122,4 +127,56 @@ func TestServeInvalidOptionsDoNotPoisonFollowingScans(t *testing.T) {
 	require.Contains(t, responses[1].Error, "accessibility")
 	require.True(t, responses[2].Success)
 	require.Contains(t, string(responses[2].Data), `"Final":73`)
+}
+
+func TestServeStreamEnrichment(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer active" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer provider.Close()
+	v := validator.NewHTTPValidator(validator.ValidatorDef{
+		Name: "local", RuleIDs: []string{"local.marker"},
+		HTTP: validator.HTTPDef{
+			URL: provider.URL, Method: "GET", Auth: validator.AuthDef{Type: "bearer", SecretGroup: "secret"},
+			SuccessCodes: []int{200}, FailureCodes: []int{401},
+		},
+	}, provider.Client())
+	dir := t.TempDir()
+	for _, name := range []string{"active", "revoked"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name+".txt"), []byte("marker="+name), 0600))
+	}
+	for _, kind := range []string{"scan_path", "scan_git"} {
+		t.Run(kind, func(t *testing.T) {
+			if kind == "scan_git" {
+				if _, err := exec.LookPath("git"); err != nil {
+					t.Skip("git not available")
+				}
+				for _, args := range [][]string{{"init"}, {"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "fixtures"}} {
+					cmd := exec.Command("git", args...)
+					cmd.Dir = dir
+					out, err := cmd.CombinedOutput()
+					require.NoError(t, err, "%s", out)
+				}
+			}
+			in := fmt.Sprintf(`{"type":%q,"payload":{"path":%q,"validate":true,"score":true,"accessibility":"private"}}`, kind, dir)
+			replies := runRequests(t, validator.NewEngine(2, v), in)
+			require.Len(t, replies, 3)
+			require.Equal(t, kind+"_done", replies[2].Type)
+			statuses := make(map[string]types.ValidationStatus)
+			for _, reply := range replies[:2] {
+				require.Equal(t, kind+"_result", reply.Type)
+				var result ScanBlobResult
+				require.NoError(t, json.Unmarshal(reply.Data, &result))
+				require.Len(t, result.Matches, 1)
+				hit := result.Matches[0]
+				require.NotNil(t, hit.ValidationResult)
+				statuses[filepath.Base(result.Source)] = hit.ValidationResult.Status
+				require.NotNil(t, result.Scores[hit.FindingID])
+				require.Equal(t, 48, result.Scores[hit.FindingID].Final)
+			}
+			require.Equal(t, map[string]types.ValidationStatus{"active.txt": types.StatusValid, "revoked.txt": types.StatusInvalid}, statuses)
+		})
+	}
 }

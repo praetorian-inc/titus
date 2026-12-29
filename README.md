@@ -119,10 +119,15 @@ on each result with matches. `accessibility` can be `public` (default) or
 request. The standalone `validate` request is still supported.
 
 The worker reuses compiled rules, not verdicts or pending retries between
-blobs. Requests run in order. For streaming scans, read `*_result` messages
-until `*_done` or an error. Only give trusted clients access to this protocol:
-path and Git requests can read files accessible to the process. Use separate
-workers with separate filesystem and network permissions for untrusted tenants.
+blobs. A credential repeated across files, commits or different surrounding
+contexts can trigger multiple provider calls. Requests run in order. For
+streaming scans, read `*_result` messages until `*_done` or an error.
+
+Only give trusted clients access to this protocol: path and Git requests can
+read files accessible to the process. Some validators connect to hosts named
+in scanned content. Leave validation off for untrusted input unless the
+worker's outbound network access is restricted. Isolate untrusted tenants
+in workers with separate filesystem and network permissions.
 
 ## Scanning Options
 

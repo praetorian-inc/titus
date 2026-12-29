@@ -83,16 +83,14 @@ type PortableRegexpMatcher struct {
 	matchTimeout   time.Duration // initial per-match timeout; 500ms by default
 
 	retryQueue
-
-	// blacklistMu protects blacklist, which tracks per-rule timeout counts.
-	blacklistMu sync.Mutex
-	blacklist   map[string]int // ruleID → timeout count
+	session *Session
 }
 
-func (m *PortableRegexpMatcher) isolated() Matcher {
+func (m *PortableRegexpMatcher) isolated(session *Session) Matcher {
 	return &PortableRegexpMatcher{
 		rules: m.rules, regexCache: m.regexCache, detachedCache: m.detachedCache, groupNameCache: m.groupNameCache,
 		contextLines: m.contextLines, warnf: m.warnf, matchTimeout: m.matchTimeout,
+		session: session,
 	}
 }
 
@@ -127,6 +125,7 @@ func NewPortableRegexpWithTimeout(rules []*types.Rule, contextLines int, warnf f
 		contextLines:   contextLines,
 		warnf:          warnf,
 		matchTimeout:   matchTimeout,
+		session:        &Session{},
 	}
 
 	// Pre-compile all patterns to catch errors early
@@ -419,27 +418,9 @@ func (m *PortableRegexpMatcher) matchParallel(content []byte, blobID types.BlobI
 //   - On counts 1 … K-1, the job is enqueued subject to the queue cap.
 //   - If either queue limit would be exceeded, DrainTimedOut reports the drop.
 func (m *PortableRegexpMatcher) enqueueOrBlacklist(j retryJob) {
-	m.blacklistMu.Lock()
-	if m.blacklist == nil {
-		m.blacklist = make(map[string]int)
+	if m.session.allowRetry(j.rule.ID, m.warnf) {
+		m.enqueue(j)
 	}
-	m.blacklist[j.rule.ID]++
-	count := m.blacklist[j.rule.ID]
-	m.blacklistMu.Unlock()
-
-	if count == retryBlacklistThreshold {
-		if m.warnf != nil {
-			m.warnf("[warn] rule %s disabled after %d timeouts (likely catastrophic backtracking — skipping remaining blobs)\n",
-				j.rule.ID, retryBlacklistThreshold)
-		}
-		return
-	}
-	if count > retryBlacklistThreshold {
-		// Already blacklisted; silently skip.
-		return
-	}
-
-	m.enqueue(j)
 }
 
 // DrainTimedOut replays any blobs that timed out during the main parallel scan,

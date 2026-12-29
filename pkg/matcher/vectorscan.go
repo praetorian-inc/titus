@@ -34,8 +34,7 @@ import (
 type VectorscanMatcher struct {
 	*vectorscanResources
 	retryQueue
-	blacklistMu sync.Mutex
-	blacklist   map[string]int
+	session *Session
 }
 
 // A scan borrows the compiled database and scratch pools under the owner's
@@ -71,8 +70,8 @@ type vectorscanResources struct {
 	matchTimeout time.Duration // initial per-match timeout; 500ms by default
 }
 
-func (m *VectorscanMatcher) isolated() Matcher {
-	return &VectorscanMatcher{vectorscanResources: m.vectorscanResources}
+func (m *VectorscanMatcher) isolated(session *Session) Matcher {
+	return &VectorscanMatcher{vectorscanResources: m.vectorscanResources, session: session}
 }
 
 // knownIncompatiblePatterns contains rule IDs that are known to be
@@ -154,7 +153,7 @@ func NewVectorscanWithTimeout(rules []*types.Rule, contextLines int, warnf func(
 		matchTimeout = 5 * time.Second
 	}
 
-	m := &VectorscanMatcher{vectorscanResources: &vectorscanResources{
+	m := &VectorscanMatcher{session: &Session{}, vectorscanResources: &vectorscanResources{
 		rules:          rules,
 		contextLines:   contextLines,
 		runePool:       make(chan []rune, 2), // At most 40 MiB idle at the 5 MiB chunk limit.
@@ -938,26 +937,9 @@ func (m *VectorscanMatcher) queueChunkRetry(content, prefix []byte, id types.Blo
 //
 // See PortableRegexpMatcher.enqueueOrBlacklist for full behaviour documentation.
 func (m *VectorscanMatcher) enqueueOrBlacklist(j retryJob) {
-	m.blacklistMu.Lock()
-	if m.blacklist == nil {
-		m.blacklist = make(map[string]int)
+	if m.session.allowRetry(j.rule.ID, m.warnf) {
+		m.enqueue(j)
 	}
-	m.blacklist[j.rule.ID]++
-	count := m.blacklist[j.rule.ID]
-	m.blacklistMu.Unlock()
-
-	if count == retryBlacklistThreshold {
-		if m.warnf != nil {
-			m.warnf("[warn] rule %s disabled after %d timeouts (likely catastrophic backtracking — skipping remaining blobs)\n",
-				j.rule.ID, retryBlacklistThreshold)
-		}
-		return
-	}
-	if count > retryBlacklistThreshold {
-		return
-	}
-
-	m.enqueue(j)
 }
 
 // DrainTimedOut replays any (content, blobID, rule) triples that timed out during

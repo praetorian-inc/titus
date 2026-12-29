@@ -212,8 +212,8 @@ func (c *Core) Rule(id string) *types.Rule { return c.rules[id] }
 
 // ScanIsolated completes a blob's retries and applies validator-aware
 // ranking without changing the core's default settings.
-func (c *Core) ScanIsolated(content []byte, id types.BlobID, canValidate func(string) bool) ([]*types.Match, error) {
-	return matcher.MatchIsolated(c.matcher, content, id, canValidate)
+func (c *Core) ScanIsolated(content []byte, id types.BlobID, session *matcher.Session) ([]*types.Match, error) {
+	return session.Match(c.matcher, content, id)
 }
 
 // GetBuiltinRules returns the built-in rules (cached)

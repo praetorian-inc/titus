@@ -1,6 +1,7 @@
 package matcher
 
 import (
+	"sync"
 	"time"
 
 	"github.com/dlclark/regexp2"
@@ -49,30 +50,44 @@ func HasPendingRetry(m Matcher, blobID types.BlobID) bool {
 	return ok && r.HasPendingRetry(blobID)
 }
 
-// MatchIsolated scans one blob using the compiled rules from New. Finish any
-// retries before filtering and ranking, without changing the shared matcher
-// or exposing this blob to a subsequent request's drain.
-func MatchIsolated(m Matcher, content []byte, id types.BlobID, canValidate func(string) bool) ([]*types.Match, error) {
+// Session is shared by all blob workers in one request. Only timeout counts
+// cross blob boundaries. Set CanValidate before the first call to Match.
+type Session struct {
+	CanValidate func(string) bool
+	mu          sync.Mutex
+	timeouts    map[string]int
+}
+
+// Match finishes a blob's retries before filtering and ranking, without
+// changing the shared matcher or exposing the blob to another worker.
+func (s *Session) Match(m Matcher, content []byte, id types.BlobID) ([]*types.Match, error) {
 	switch layer := m.(type) {
 	case *dedupMatcher:
-		hits, err := MatchIsolated(layer.inner, content, id, canValidate)
+		hits, err := s.Match(layer.inner, content, id)
 		ranker := *layer.dedup
-		if canValidate != nil {
-			ranker.SetCanValidate(canValidate)
+		if s.CanValidate != nil {
+			ranker.SetCanValidate(s.CanValidate)
 		}
 		return ranker.Deduplicate(hits), err
 	case *filteringMatcher:
-		hits, err := MatchIsolated(layer.inner, content, id, canValidate)
+		hits, err := s.Match(layer.inner, content, id)
 		return layer.filter(hits), err
-	case interface{ isolated() Matcher }:
-		m = layer.isolated()
+	case interface{ isolated(*Session) Matcher }:
+		m = layer.isolated(s)
 	default:
 		// WASM does not queue retries.
 		return m.MatchWithBlobID(content, id)
 	}
 	hits, err := m.MatchWithBlobID(content, id)
-	if err != nil || !HasPendingRetry(m, id) {
+	if err != nil {
 		return hits, err
+	}
+	return mergeRetries(m, id, hits)
+}
+
+func mergeRetries(m Matcher, id types.BlobID, hits []*types.Match) ([]*types.Match, error) {
+	if !HasPendingRetry(m, id) {
+		return hits, nil
 	}
 	recovered, err := m.DrainTimedOut()
 	if err != nil || len(hits) == 0 {

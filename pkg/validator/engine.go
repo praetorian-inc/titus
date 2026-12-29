@@ -102,15 +102,6 @@ func (e *Engine) ValidateUncached(ctx context.Context, match *types.Match) (*typ
 	if len(extractSecret(match)) == 0 {
 		return types.NewValidationResult(types.StatusUndetermined, 0, "no secret value found in match"), nil
 	}
-	select {
-	case e.sem <- struct{}{}:
-		defer func() { <-e.sem }()
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
 	return e.validateSync(ctx, match, "")
 }
 
@@ -195,6 +186,19 @@ func (e *Engine) ValidateAsync(ctx context.Context, match *types.Match) <-chan *
 func (e *Engine) validateSync(ctx context.Context, match *types.Match, key string) (*types.ValidationResult, error) {
 	for _, v := range e.validators {
 		if v.CanValidate(match.RuleID) {
+			// Only uncached calls need a slot here: ValidateAsync already
+			// holds one and ValidateMatch retains its synchronous contract.
+			if key == "" {
+				select {
+				case e.sem <- struct{}{}:
+					defer func() { <-e.sem }()
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
 			result, err := v.Validate(ctx, match)
 			if err != nil {
 				return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("validation error: %v", err)), nil
