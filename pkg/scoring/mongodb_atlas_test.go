@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/praetorian-inc/titus/pkg/atlas"
 	"github.com/praetorian-inc/titus/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,11 +16,6 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestExtractAtlasDigestCredentials_BothPresent(t *testing.T) {
-	// This previously supplied NamedGroups["PUBKEY"], a state the matcher cannot
-	// produce: NamedGroups comes only from the matching rule's own regex, and
-	// mongodb.yml declares no named capture groups. The fixture made a mechanism
-	// that never worked look tested (LAB-6095). The public key now comes from the
-	// snippet, which is where it actually is.
 	m := &types.Match{
 		NamedGroups: map[string][]byte{},
 		Snippet: types.Snippet{
@@ -27,7 +23,7 @@ func TestExtractAtlasDigestCredentials_BothPresent(t *testing.T) {
 			Matching: []byte("2c130c23-e6b6-4da8-a93f-a8bf33218830"),
 		},
 	}
-	pubKey, privKey, ok := extractAtlasDigestCredentials(m)
+	pubKey, privKey, ok := atlas.ExtractDigestCredentials(m)
 	assert.True(t, ok)
 	assert.Equal(t, "yhltsvan", pubKey)
 	assert.Equal(t, "2c130c23-e6b6-4da8-a93f-a8bf33218830", privKey)
@@ -35,12 +31,11 @@ func TestExtractAtlasDigestCredentials_BothPresent(t *testing.T) {
 
 func TestExtractAtlasDigestCredentials_MissingPubKey(t *testing.T) {
 	m := &types.Match{
-		// No PUBKEY in NamedGroups
 		Snippet: types.Snippet{
 			Matching: []byte("privkey-uuid"),
 		},
 	}
-	_, _, ok := extractAtlasDigestCredentials(m)
+	_, _, ok := atlas.ExtractDigestCredentials(m)
 	assert.False(t, ok, "should return false when PUBKEY is missing")
 }
 
@@ -50,7 +45,7 @@ func TestExtractAtlasServiceAccountToken_Present(t *testing.T) {
 			Matching: []byte("mdb_sa_sk_BdIX_jLzut2WTgglKzKvSgWMDDj5hEoTqdwOyLOL"),
 		},
 	}
-	token, ok := extractAtlasServiceAccountToken(m)
+	token, ok := atlas.ExtractServiceAccountToken(m)
 	assert.True(t, ok)
 	assert.Equal(t, "mdb_sa_sk_BdIX_jLzut2WTgglKzKvSgWMDDj5hEoTqdwOyLOL", token)
 }
@@ -61,7 +56,7 @@ func TestExtractAtlasServiceAccountToken_Empty(t *testing.T) {
 			Matching: []byte(""),
 		},
 	}
-	_, ok := extractAtlasServiceAccountToken(m)
+	_, ok := atlas.ExtractServiceAccountToken(m)
 	assert.False(t, ok)
 }
 
@@ -86,34 +81,26 @@ func TestAtlasProjectReadOnlyCondition_IsDynamic(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 type mockAtlasAPI struct {
-	orgs        []AtlasOrgMembership
+	orgs        []atlas.OrgMembership
 	orgsErr     error
-	projects    []AtlasProjectMembership
+	projects    []atlas.ProjectMembership
 	projectsErr error
 }
 
-func (m *mockAtlasAPI) ListOrgs(_ context.Context) ([]AtlasOrgMembership, error) {
+func (m *mockAtlasAPI) ListOrgs(_ context.Context) ([]atlas.OrgMembership, error) {
 	return m.orgs, m.orgsErr
 }
 
-func (m *mockAtlasAPI) ListProjects(_ context.Context) ([]AtlasProjectMembership, error) {
+func (m *mockAtlasAPI) ListProjects(_ context.Context) ([]atlas.ProjectMembership, error) {
 	return m.projects, m.projectsErr
 }
 
-func fakeAtlasFactory(api atlasAPI) atlasClientFactory {
-	return func(_ context.Context, _ string, _ map[string]string) (atlasAPI, error) {
+func fakeAtlasFactory(api atlas.API) atlas.ClientFactory {
+	return func(_ context.Context, _ string, _ map[string]string) (atlas.API, error) {
 		return api, nil
 	}
 }
 
-// atlasDigestTestMatch builds a kingfisher.mongodb.1 match shaped as the
-// matcher actually produces one: NamedGroups empty (mongodb.yml declares no
-// named capture groups) and the public key present only in the surrounding
-// context.
-//
-// It previously supplied NamedGroups["PUBKEY"], which the matcher can never
-// populate. Every test built on this fixture therefore exercised a code path
-// that could not run in production (LAB-6095).
 func atlasDigestTestMatch() *types.Match {
 	return &types.Match{
 		RuleID:      "kingfisher.mongodb.1",
@@ -141,7 +128,7 @@ func atlasServiceAccountTestMatch() *types.Match {
 func TestAtlasOrgOwnerCondition_FiresWhenOrgOwner(t *testing.T) {
 	cond := &atlasOrgOwnerCondition{
 		clientFactory: fakeAtlasFactory(&mockAtlasAPI{
-			orgs: []AtlasOrgMembership{
+			orgs: []atlas.OrgMembership{
 				{OrgID: "org1", Roles: []string{"ORG_OWNER"}},
 			},
 		}),
@@ -154,7 +141,7 @@ func TestAtlasOrgOwnerCondition_FiresWhenOrgOwner(t *testing.T) {
 func TestAtlasOrgOwnerCondition_DoesNotFireForMember(t *testing.T) {
 	cond := &atlasOrgOwnerCondition{
 		clientFactory: fakeAtlasFactory(&mockAtlasAPI{
-			orgs: []AtlasOrgMembership{
+			orgs: []atlas.OrgMembership{
 				{OrgID: "org1", Roles: []string{"ORG_MEMBER"}},
 			},
 		}),
@@ -171,7 +158,7 @@ func TestAtlasOrgOwnerCondition_DoesNotFireForMember(t *testing.T) {
 func TestAtlasProjectReadOnlyCondition_FiresWhenAllReadOnly(t *testing.T) {
 	cond := &atlasProjectReadOnlyCondition{
 		clientFactory: fakeAtlasFactory(&mockAtlasAPI{
-			projects: []AtlasProjectMembership{
+			projects: []atlas.ProjectMembership{
 				{GroupID: "p1", Roles: []string{"GROUP_READ_ONLY"}},
 				{GroupID: "p2", Roles: []string{"GROUP_DATA_ACCESS_READ_ONLY"}},
 			},
@@ -185,7 +172,7 @@ func TestAtlasProjectReadOnlyCondition_FiresWhenAllReadOnly(t *testing.T) {
 func TestAtlasProjectReadOnlyCondition_DoesNotFireWhenOwner(t *testing.T) {
 	cond := &atlasProjectReadOnlyCondition{
 		clientFactory: fakeAtlasFactory(&mockAtlasAPI{
-			projects: []AtlasProjectMembership{
+			projects: []atlas.ProjectMembership{
 				{GroupID: "p1", Roles: []string{"GROUP_OWNER"}},
 			},
 		}),
@@ -198,7 +185,7 @@ func TestAtlasProjectReadOnlyCondition_DoesNotFireWhenOwner(t *testing.T) {
 func TestAtlasProjectReadOnlyCondition_DoesNotFireWhenNoProjects(t *testing.T) {
 	cond := &atlasProjectReadOnlyCondition{
 		clientFactory: fakeAtlasFactory(&mockAtlasAPI{
-			projects: []AtlasProjectMembership{},
+			projects: []atlas.ProjectMembership{},
 		}),
 	}
 	fired, err := cond.Evaluate(context.Background(), atlasDigestTestMatch())
@@ -209,7 +196,7 @@ func TestAtlasProjectReadOnlyCondition_DoesNotFireWhenNoProjects(t *testing.T) {
 func TestAtlasOrgOwnerCondition_FiresWithServiceAccountToken(t *testing.T) {
 	cond := &atlasOrgOwnerCondition{
 		clientFactory: fakeAtlasFactory(&mockAtlasAPI{
-			orgs: []AtlasOrgMembership{
+			orgs: []atlas.OrgMembership{
 				{OrgID: "org1", Roles: []string{"ORG_OWNER"}},
 			},
 		}),
@@ -235,13 +222,13 @@ func TestAtlasOrgOwnerCondition_ReturnsFalseOnError(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// buildAtlasClient dispatch tests
+// ClientFromMatch dispatch tests
 // ---------------------------------------------------------------------------
 
-func TestBuildAtlasClient_UnknownRuleID_ReturnsNil(t *testing.T) {
+func TestClientFromMatch_UnknownRuleID_ReturnsNil(t *testing.T) {
 	m := &types.Match{
 		RuleID: "unknown.rule.99",
 	}
-	client := buildAtlasClient(context.Background(), m, nil)
+	client := atlas.ClientFromMatch(context.Background(), m, nil)
 	assert.Nil(t, client)
 }
