@@ -359,6 +359,44 @@ func TestSQLite_ProvenanceWithCommitMetadata(t *testing.T) {
 	assert.Equal(t, "add config", got.Commit.Message)
 }
 
+func TestSQLite_BatchRollbackAndRebind(t *testing.T) {
+	s, err := NewSQLite(filepath.Join(t.TempDir(), "ds.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = s.Close() })
+	a := types.ComputeBlobID([]byte("one"))
+	b := types.ComputeBlobID([]byte("second"))
+	write := func(tx Store) error {
+		if err := tx.AddBlob(a, 3); err != nil {
+			return err
+		}
+		if err := tx.AddProvenance(a, truncProv("a.yml", true)); err != nil {
+			return err
+		}
+		if err := tx.AddBlob(b, 6); err != nil {
+			return err
+		}
+		return tx.AddProvenance(b, types.FileProvenance{FilePath: "b.yml"})
+	}
+	// A failed reuse (no parent blob) must undo all the earlier inserts.
+	err = s.ExecBatch(func(tx Store) error {
+		if err := write(tx); err != nil {
+			return err
+		}
+		return tx.AddProvenance(types.ComputeBlobID([]byte("missing")), truncProv("missing.yml", false))
+	})
+	require.ErrorContains(t, err, "FOREIGN KEY")
+	for _, id := range []types.BlobID{a, b} {
+		exists, err := s.BlobExists(id)
+		require.NoError(t, err)
+		require.False(t, exists)
+	}
+	require.NoError(t, s.ExecBatch(write))
+	require.Equal(t, map[string]bool{"a.yml": true}, truncByPath(t, s, a))
+	rows, err := s.GetAllProvenance(b)
+	require.NoError(t, err)
+	require.Equal(t, []types.Provenance{types.FileProvenance{FilePath: "b.yml"}}, rows)
+}
+
 func TestSQLite_ArchiveProvenance(t *testing.T) {
 	dir := t.TempDir()
 	store, err := New(Config{Path: filepath.Join(dir, "test.db")})
@@ -654,6 +692,24 @@ func TestSQLite_OpensPreChangeDatastore(t *testing.T) {
 	var integrity string
 	require.NoError(t, s.db.QueryRow(`PRAGMA integrity_check`).Scan(&integrity))
 	assert.Equal(t, "ok", integrity)
+}
+
+func TestSQLite_ProvenanceBlobLookupIndex(t *testing.T) {
+	s, err := NewSQLite(filepath.Join(t.TempDir(), "ds.db"))
+	require.NoError(t, err)
+	defer func() { _ = s.Close() }()
+
+	// The uniqueness constraint must support per-blob reads without a
+	// second index to maintain on every insert. Don't pin SQLite's index name.
+	var indexes, uniqueIndexes int
+	require.NoError(t, s.db.QueryRow(`
+		SELECT count(*), count(*) FILTER (WHERE i."unique" = 1)
+		FROM pragma_index_list('provenance') AS i
+		JOIN pragma_index_info(i.name) AS c ON c.seqno = 0
+		WHERE c.name = 'blob_id' AND i.partial = 0
+	`).Scan(&indexes, &uniqueIndexes))
+	assert.Equal(t, 1, indexes)
+	assert.Equal(t, 1, uniqueIndexes)
 }
 
 func TestSQLite_BlobLocationsSchema(t *testing.T) {

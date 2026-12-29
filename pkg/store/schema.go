@@ -218,11 +218,10 @@ func createProvenanceTable(db *sql.DB) error {
 		return err
 	}
 
-	// Create index for efficient provenance lookup by blob_id
-	_, err = db.Exec(`
-		CREATE INDEX IF NOT EXISTS idx_provenance_blob_id ON provenance(blob_id)
-	`)
-	return err
+	// The UNIQUE index starts with blob_id, so it also serves lookups by
+	// blob. Don't maintain a second index for that prefix on new stores.
+	// Older stores can keep their existing idx_provenance_blob_id.
+	return nil
 }
 
 // addLocationsTruncatedColumn adds provenance.locations_truncated to a
