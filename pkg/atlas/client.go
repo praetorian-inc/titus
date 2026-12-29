@@ -1,4 +1,4 @@
-package scoring
+package atlas
 
 import (
 	"context"
@@ -9,41 +9,37 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
-const atlasBaseURL = "https://cloud.mongodb.com"
+const BaseURL = "https://cloud.mongodb.com"
 
-// atlasAPI is the MongoDB Atlas API operation subset used by scorers.
-type atlasAPI interface {
-	// ListOrgs returns organizations the key has access to, with roles.
-	// GET /api/atlas/v2/orgs
-	ListOrgs(ctx context.Context) ([]AtlasOrgMembership, error)
+var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
-	// ListProjects returns projects (groups) the key has access to, with roles.
-	// GET /api/atlas/v2/groups
-	ListProjects(ctx context.Context) ([]AtlasProjectMembership, error)
+// API is the MongoDB Atlas API operation subset used by scorers and validators.
+type API interface {
+	ListOrgs(ctx context.Context) ([]OrgMembership, error)
+	ListProjects(ctx context.Context) ([]ProjectMembership, error)
 }
 
-// AtlasOrgMembership describes a single organization the key can access.
-type AtlasOrgMembership struct {
+// OrgMembership describes a single organization the key can access.
+type OrgMembership struct {
 	OrgID string
 	Roles []string // e.g. "ORG_OWNER", "ORG_MEMBER", "ORG_READ_ONLY"
 }
 
-// AtlasProjectMembership describes a single project (group) the key can access.
-type AtlasProjectMembership struct {
+// ProjectMembership describes a single project (group) the key can access.
+type ProjectMembership struct {
 	GroupID string
 	Name    string
 	Roles   []string // e.g. "GROUP_OWNER", "GROUP_READ_ONLY", "GROUP_DATA_ACCESS_READ_ONLY"
 }
 
-// atlasClientFactory creates an Atlas API client.
-// For kingfisher.mongodb.1: digest auth using publicKey + privateKey.
-// For kingfisher.mongodb.4: bearer auth using service account token.
-// Inject a fake factory in tests.
-type atlasClientFactory func(ctx context.Context, authType string, credentials map[string]string) (atlasAPI, error)
+// ClientFactory creates an Atlas API client. Inject a fake in tests.
+type ClientFactory func(ctx context.Context, authType string, credentials map[string]string) (API, error)
 
-func defaultAtlasClientFactory(_ context.Context, authType string, creds map[string]string) (atlasAPI, error) {
+// DefaultClientFactory creates a Client with the default HTTP client.
+func DefaultClientFactory(_ context.Context, authType string, creds map[string]string) (API, error) {
 	switch authType {
 	case "digest":
 		pub, ok1 := creds["publicKey"]
@@ -51,29 +47,20 @@ func defaultAtlasClientFactory(_ context.Context, authType string, creds map[str
 		if !ok1 || !ok2 || pub == "" || priv == "" {
 			return nil, fmt.Errorf("atlas digest: missing publicKey or privateKey")
 		}
-		return &atlasHTTPClient{
-			httpClient: defaultHTTPClient,
-			authType:   "digest",
-			publicKey:  pub,
-			privateKey: priv,
-		}, nil
+		return NewDigestClient(pub, priv, nil), nil
 	case "bearer":
 		tok, ok := creds["token"]
 		if !ok || tok == "" {
 			return nil, fmt.Errorf("atlas bearer: missing token")
 		}
-		return &atlasHTTPClient{
-			httpClient: defaultHTTPClient,
-			authType:   "bearer",
-			token:      tok,
-		}, nil
+		return NewBearerClient(tok, nil), nil
 	default:
 		return nil, fmt.Errorf("atlas: unknown authType %q", authType)
 	}
 }
 
-// atlasHTTPClient implements atlasAPI over HTTP.
-type atlasHTTPClient struct {
+// Client implements API over HTTP with digest or bearer authentication.
+type Client struct {
 	httpClient *http.Client
 	authType   string
 	publicKey  string // digest only
@@ -81,10 +68,33 @@ type atlasHTTPClient struct {
 	token      string // bearer only
 }
 
-// get performs a GET to the given path and decodes the JSON body into dest.
-// For digest auth it handles the 401 challenge/response cycle.
-func (c *atlasHTTPClient) get(ctx context.Context, path string, dest interface{}) error {
-	url := atlasBaseURL + path
+// NewDigestClient creates a client that authenticates with an Atlas API key pair.
+func NewDigestClient(publicKey, privateKey string, httpClient *http.Client) *Client {
+	if httpClient == nil {
+		httpClient = defaultHTTPClient
+	}
+	return &Client{
+		httpClient: httpClient,
+		authType:   "digest",
+		publicKey:  publicKey,
+		privateKey: privateKey,
+	}
+}
+
+// NewBearerClient creates a client that authenticates with a service account token.
+func NewBearerClient(token string, httpClient *http.Client) *Client {
+	if httpClient == nil {
+		httpClient = defaultHTTPClient
+	}
+	return &Client{
+		httpClient: httpClient,
+		authType:   "bearer",
+		token:      token,
+	}
+}
+
+func (c *Client) get(ctx context.Context, path string, dest interface{}) error {
+	url := BaseURL + path
 	switch c.authType {
 	case "bearer":
 		return c.bearerGet(ctx, url, dest)
@@ -95,7 +105,7 @@ func (c *atlasHTTPClient) get(ctx context.Context, path string, dest interface{}
 	}
 }
 
-func (c *atlasHTTPClient) bearerGet(ctx context.Context, url string, dest interface{}) error {
+func (c *Client) bearerGet(ctx context.Context, url string, dest interface{}) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -113,8 +123,7 @@ func (c *atlasHTTPClient) bearerGet(ctx context.Context, url string, dest interf
 	return json.NewDecoder(resp.Body).Decode(dest)
 }
 
-func (c *atlasHTTPClient) digestGet(ctx context.Context, url string, dest interface{}) error {
-	// First request — expect 401 with WWW-Authenticate: Digest ...
+func (c *Client) digestGet(ctx context.Context, url string, dest interface{}) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -124,7 +133,6 @@ func (c *atlasHTTPClient) digestGet(ctx context.Context, url string, dest interf
 	if err != nil {
 		return err
 	}
-	// Discard body before closing to allow connection reuse.
 	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 
@@ -133,12 +141,11 @@ func (c *atlasHTTPClient) digestGet(ctx context.Context, url string, dest interf
 	}
 
 	wwwAuth := resp.Header.Get("WWW-Authenticate")
-	authHeader, err := buildDigestAuthHeader(c.publicKey, c.privateKey, http.MethodGet, url, wwwAuth)
+	authHeader, err := BuildDigestAuthHeader(c.publicKey, c.privateKey, http.MethodGet, url, wwwAuth)
 	if err != nil {
 		return fmt.Errorf("atlas digest: %w", err)
 	}
 
-	// Second request — with computed Digest Authorization header.
 	req2, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -156,9 +163,9 @@ func (c *atlasHTTPClient) digestGet(ctx context.Context, url string, dest interf
 	return json.NewDecoder(resp2.Body).Decode(dest)
 }
 
-// buildDigestAuthHeader constructs a Digest Authorization header value.
+// BuildDigestAuthHeader constructs a Digest Authorization header value.
 // Implements RFC 7616 MD5 variant (Atlas uses MD5).
-func buildDigestAuthHeader(username, password, method, uri, wwwAuthenticate string) (string, error) {
+func BuildDigestAuthHeader(username, password, method, uri, wwwAuthenticate string) (string, error) {
 	params := parseDigestChallenge(wwwAuthenticate)
 	realm, ok1 := params["realm"]
 	nonce, ok2 := params["nonce"]
@@ -166,10 +173,9 @@ func buildDigestAuthHeader(username, password, method, uri, wwwAuthenticate stri
 		return "", fmt.Errorf("missing realm or nonce in WWW-Authenticate")
 	}
 
-	qop := params["qop"] // may be empty or "auth"
+	qop := params["qop"]
 	opaque := params["opaque"]
 
-	// Strip scheme+host from uri for the digest URI field.
 	digestURI := uri
 	if idx := strings.Index(uri, "://"); idx >= 0 {
 		rest := uri[idx+3:]
@@ -178,10 +184,8 @@ func buildDigestAuthHeader(username, password, method, uri, wwwAuthenticate stri
 		}
 	}
 
-	// HA1 = MD5(username:realm:password)
 	ha1 := md5hex(username + ":" + realm + ":" + password) // #nosec G401
-	// HA2 = MD5(method:uri)
-	ha2 := md5hex(method + ":" + digestURI) // #nosec G401
+	ha2 := md5hex(method + ":" + digestURI)                // #nosec G401
 
 	var response, nc, cnonce string
 	if qop == "auth" {
@@ -219,17 +223,13 @@ func buildDigestAuthHeader(username, password, method, uri, wwwAuthenticate stri
 	return sb.String(), nil
 }
 
-// md5hex returns the lowercase hex MD5 of s.
 func md5hex(s string) string {
 	h := md5.Sum([]byte(s)) // #nosec G401
 	return hex.EncodeToString(h[:])
 }
 
-// parseDigestChallenge parses key=value or key="value" pairs from a
-// WWW-Authenticate: Digest ... header value.
 func parseDigestChallenge(header string) map[string]string {
 	result := make(map[string]string)
-	// Strip "Digest " prefix (case-insensitive).
 	body := header
 	if len(header) > 7 && strings.EqualFold(header[:7], "Digest ") {
 		body = header[7:]
@@ -250,9 +250,7 @@ func parseDigestChallenge(header string) map[string]string {
 	return result
 }
 
-// JSON response structs used by ListOrgs / ListProjects.
-
-type atlasOrgsResponse struct {
+type orgsResponse struct {
 	Results []struct {
 		ID    string `json:"id"`
 		Roles []struct {
@@ -261,7 +259,7 @@ type atlasOrgsResponse struct {
 	} `json:"results"`
 }
 
-type atlasGroupsResponse struct {
+type groupsResponse struct {
 	Results []struct {
 		ID    string `json:"id"`
 		Name  string `json:"name"`
@@ -271,34 +269,34 @@ type atlasGroupsResponse struct {
 	} `json:"results"`
 }
 
-func (c *atlasHTTPClient) ListOrgs(ctx context.Context) ([]AtlasOrgMembership, error) {
-	var raw atlasOrgsResponse
+func (c *Client) ListOrgs(ctx context.Context) ([]OrgMembership, error) {
+	var raw orgsResponse
 	if err := c.get(ctx, "/api/atlas/v2/orgs", &raw); err != nil {
 		return nil, err
 	}
-	out := make([]AtlasOrgMembership, 0, len(raw.Results))
+	out := make([]OrgMembership, 0, len(raw.Results))
 	for _, r := range raw.Results {
 		roles := make([]string, 0, len(r.Roles))
 		for _, ro := range r.Roles {
 			roles = append(roles, ro.RoleName)
 		}
-		out = append(out, AtlasOrgMembership{OrgID: r.ID, Roles: roles})
+		out = append(out, OrgMembership{OrgID: r.ID, Roles: roles})
 	}
 	return out, nil
 }
 
-func (c *atlasHTTPClient) ListProjects(ctx context.Context) ([]AtlasProjectMembership, error) {
-	var raw atlasGroupsResponse
+func (c *Client) ListProjects(ctx context.Context) ([]ProjectMembership, error) {
+	var raw groupsResponse
 	if err := c.get(ctx, "/api/atlas/v2/groups", &raw); err != nil {
 		return nil, err
 	}
-	out := make([]AtlasProjectMembership, 0, len(raw.Results))
+	out := make([]ProjectMembership, 0, len(raw.Results))
 	for _, r := range raw.Results {
 		roles := make([]string, 0, len(r.Roles))
 		for _, ro := range r.Roles {
 			roles = append(roles, ro.RoleName)
 		}
-		out = append(out, AtlasProjectMembership{GroupID: r.ID, Name: r.Name, Roles: roles})
+		out = append(out, ProjectMembership{GroupID: r.ID, Name: r.Name, Roles: roles})
 	}
 	return out, nil
 }

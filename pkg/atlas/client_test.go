@@ -1,4 +1,4 @@
-package scoring
+package atlas
 
 import (
 	"strings"
@@ -27,31 +27,31 @@ func TestParseDigestChallenge_UnquotedValues(t *testing.T) {
 
 func TestBuildDigestAuthHeader_QopAuth(t *testing.T) {
 	wwwAuth := `Digest realm="cloud.mongodb.com", nonce="testnonce", qop="auth"`
-	result, err := buildDigestAuthHeader("user", "pass", "GET", "https://cloud.mongodb.com/api/atlas/v2/groups", wwwAuth)
+	result, err := BuildDigestAuthHeader("user", "pass", "GET", "https://cloud.mongodb.com/api/atlas/v2/groups", wwwAuth)
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(result, `Digest username="user"`))
-	assert.True(t, strings.Contains(result, `realm="cloud.mongodb.com"`))
-	assert.True(t, strings.Contains(result, `nonce="testnonce"`))
-	assert.True(t, strings.Contains(result, `qop=auth`))
-	assert.True(t, strings.Contains(result, `nc=00000001`))
-	assert.True(t, strings.Contains(result, `cnonce=`))
-	assert.True(t, strings.Contains(result, `uri="/api/atlas/v2/groups"`))
-	assert.True(t, strings.Contains(result, `response="`))
+	assert.Contains(t, result, `realm="cloud.mongodb.com"`)
+	assert.Contains(t, result, `nonce="testnonce"`)
+	assert.Contains(t, result, `qop=auth`)
+	assert.Contains(t, result, `nc=00000001`)
+	assert.Contains(t, result, `cnonce=`)
+	assert.Contains(t, result, `uri="/api/atlas/v2/groups"`)
+	assert.Contains(t, result, `response="`)
 }
 
 func TestBuildDigestAuthHeader_NoQop(t *testing.T) {
 	wwwAuth := `Digest realm="test", nonce="n1"`
-	result, err := buildDigestAuthHeader("u", "p", "GET", "https://example.com/path", wwwAuth)
+	result, err := BuildDigestAuthHeader("u", "p", "GET", "https://example.com/path", wwwAuth)
 	require.NoError(t, err)
-	assert.True(t, strings.Contains(result, `response="`))
-	assert.False(t, strings.Contains(result, `qop=`))
-	assert.False(t, strings.Contains(result, `nc=`))
-	assert.False(t, strings.Contains(result, `cnonce=`))
+	assert.Contains(t, result, `response="`)
+	assert.NotContains(t, result, `qop=`)
+	assert.NotContains(t, result, `nc=`)
+	assert.NotContains(t, result, `cnonce=`)
 }
 
 func TestBuildDigestAuthHeader_MissingRealmOrNonce_ReturnsError(t *testing.T) {
 	wwwAuth := `Digest qop="auth"`
-	_, err := buildDigestAuthHeader("user", "pass", "GET", "https://example.com/path", wwwAuth)
+	_, err := BuildDigestAuthHeader("user", "pass", "GET", "https://example.com/path", wwwAuth)
 	require.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "missing realm or nonce"))
+	assert.Contains(t, err.Error(), "missing realm or nonce")
 }
