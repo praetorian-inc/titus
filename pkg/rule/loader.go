@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dlclark/regexp2"
 	"github.com/praetorian-inc/titus/pkg/types"
 	"gopkg.in/yaml.v3"
 )
@@ -222,28 +223,56 @@ func convertYAMLRule(yr yamlRule) (*types.Rule, error) {
 		Hidden:           yr.Visible != nil && !*yr.Visible,
 	}
 	if yr.PatternRequirements != nil {
-		r.PatternRequirements = &types.PatternRequirements{
-			MinDigits:        yr.PatternRequirements.MinDigits,
-			MinUppercase:     yr.PatternRequirements.MinUppercase,
-			MinLowercase:     yr.PatternRequirements.MinLowercase,
-			MinSpecialChars:  yr.PatternRequirements.MinSpecialChars,
-			SpecialChars:     yr.PatternRequirements.SpecialChars,
-			IgnoreIfContains: yr.PatternRequirements.IgnoreIfContains,
-			IgnoreIfEquals:   yr.PatternRequirements.IgnoreIfEquals,
-			Luhn:             yr.PatternRequirements.Luhn,
+		req := yr.PatternRequirements
+		r.PatternRequirements = &types.PatternRequirements{}
+		target := func(name string) *types.PatternRequirements {
+			root := r.PatternRequirements
+			if name == "" {
+				return root
+			}
+			if root.ByCapture == nil {
+				root.ByCapture = make(map[string]*types.PatternRequirements)
+			}
+			if root.ByCapture[name] == nil {
+				root.ByCapture[name] = &types.PatternRequirements{}
+			}
+			return root.ByCapture[name]
 		}
-		if pattern := yr.PatternRequirements.IgnoreIfMatches; pattern != "" {
+		target(req.MinDigits.capture).MinDigits = req.MinDigits.value
+		target(req.MinUppercase.capture).MinUppercase = req.MinUppercase.value
+		target(req.MinLowercase.capture).MinLowercase = req.MinLowercase.value
+		special := target(req.MinSpecialChars.capture)
+		special.MinSpecialChars, special.SpecialChars = req.MinSpecialChars.value, req.SpecialChars
+		target(req.IgnoreIfContains.capture).IgnoreIfContains = req.IgnoreIfContains.value
+		target(req.IgnoreIfEquals.capture).IgnoreIfEquals = req.IgnoreIfEquals.value
+		target(req.Luhn.capture).Luhn = req.Luhn.value
+		if pattern := req.IgnoreIfMatches.value; pattern != "" {
 			re := new(types.CapturePattern)
 			if err := re.UnmarshalText([]byte(pattern)); err != nil {
 				return nil, fmt.Errorf("rule %s: invalid ignore_if_matches: %w", yr.ID, err)
 			}
-			r.PatternRequirements.IgnoreIfMatches = re
+			target(req.IgnoreIfMatches.capture).IgnoreIfMatches = re
 		}
-		if digest := yr.PatternRequirements.IgnorePEMSHA256; digest != "" {
+		if digest := req.IgnorePEMSHA256.value; digest != "" {
 			if _, err := hex.DecodeString(digest); len(digest) != 64 || err != nil {
 				return nil, fmt.Errorf("rule %s: ignore_if_pem_sha256 must be a 64-digit hex digest", yr.ID)
 			}
-			r.PatternRequirements.IgnorePEMSHA256 = strings.ToLower(digest)
+			target(req.IgnorePEMSHA256.capture).IgnorePEMSHA256 = strings.ToLower(digest)
+		}
+		if len(r.PatternRequirements.ByCapture) > 0 {
+			// Check actual captures, not text in regex comments or literals.
+			re, err := regexp2.Compile(r.Pattern, regexp2.RE2|regexp2.Multiline)
+			if err != nil {
+				re, err = regexp2.Compile(r.Pattern, regexp2.None)
+				if err != nil {
+					return nil, fmt.Errorf("rule %s: %w", r.ID, err)
+				}
+			}
+			for name := range r.PatternRequirements.ByCapture {
+				if (name[0] >= '0' && name[0] <= '9') || re.GroupNumberFromName(name) < 1 {
+					return nil, fmt.Errorf("rule %s: pattern_requirements capture %q is not a named group", r.ID, name)
+				}
+			}
 		}
 	}
 	r.StructuralID = r.ComputeStructuralID()
