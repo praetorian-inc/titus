@@ -8,7 +8,7 @@ import (
 	"github.com/praetorian-inc/titus/pkg/types"
 )
 
-// PublicKeyPatterns recover an Atlas programmatic public key from the context
+// publicKeyPatterns recover an Atlas programmatic public key from the context
 // surrounding a private key match.
 //
 // An Atlas public key is 8 lowercase letters (e.g. "yhltsvan"), paired with a
@@ -17,7 +17,7 @@ import (
 //
 // The third form covers `curl --user "{PUBLIC}:{PRIVATE}" --digest`, which is
 // how the Atlas documentation demonstrates every API call.
-var PublicKeyPatterns = []*regexp.Regexp{
+var publicKeyPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:mongodb|atlas)[_\-.]?(?:public|pub)(?:[_\-.]?key)?\s*[=:]\s*["']?([a-z]{8})\b`),
 	regexp.MustCompile(`(?i)\bpublic[_\-.]?key\s*[=:]\s*["']?([a-z]{8})\b`),
 	regexp.MustCompile(`--user\s+["']?([a-z]{8}):`),
@@ -30,6 +30,9 @@ var PrivateKeyPattern = regexp.MustCompile(`(?i)\b[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-
 // match. It checks Groups first (the rule's single capture), then falls back
 // to searching Snippet.Matching.
 func ExtractPrivateKey(m *types.Match) string {
+	if m == nil {
+		return ""
+	}
 	for _, g := range m.Groups {
 		if v := PrivateKeyPattern.Find(g); v != nil {
 			return string(v)
@@ -67,7 +70,7 @@ func ExtractDigestCredentials(m *types.Match) (pubKey, privKey string, ok bool) 
 	}
 
 	best, bestDist := "", -1
-	for _, re := range PublicKeyPatterns {
+	for _, re := range publicKeyPatterns {
 		for _, loc := range re.FindAllSubmatchIndex(ctx, -1) {
 			if len(loc) < 4 || loc[2] < 0 {
 				continue
@@ -105,6 +108,9 @@ func ExtractServiceAccountToken(m *types.Match) (token string, ok bool) {
 // credentials, and creates a client via the given factory. Returns nil on
 // any credential extraction failure.
 func ClientFromMatch(ctx context.Context, m *types.Match, factory ClientFactory) API {
+	if m == nil {
+		return nil
+	}
 	if factory == nil {
 		factory = DefaultClientFactory
 	}
