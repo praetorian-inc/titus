@@ -91,7 +91,7 @@ type PortableRegexpMatcher struct {
 
 func (m *PortableRegexpMatcher) isolated() Matcher {
 	return &PortableRegexpMatcher{
-		rules: m.rules, regexCache: m.regexCache, groupNameCache: m.groupNameCache,
+		rules: m.rules, regexCache: m.regexCache, detachedCache: m.detachedCache, groupNameCache: m.groupNameCache,
 		contextLines: m.contextLines, warnf: m.warnf, matchTimeout: m.matchTimeout,
 	}
 }
@@ -465,20 +465,27 @@ func replayJobs(jobs []retryJob, timeout time.Duration, contextLines int, warnf 
 	}
 	for i, j := range jobs {
 		jobs[i].content = nil
-		re, err := regexp2.Compile(j.rule.Pattern, regexp2.RE2|regexp2.Multiline)
+		retryTimeout := min(10*timeout, 30*time.Second)
+		re, err := compileTimedRegexp(j.rule.Pattern, retryTimeout)
 		if err != nil {
-			re, err = regexp2.Compile(j.rule.Pattern, regexp2.None)
+			return nil, fmt.Errorf("retry rule %s: %w", j.rule.ID, err)
+		}
+		initial := re
+		if j.detached {
+			initial, err = detachedRegexp(j.rule.Pattern, retryTimeout)
 			if err != nil {
-				return nil, fmt.Errorf("retry rule %s: %w", j.rule.ID, err)
+				return nil, fmt.Errorf("retry window for rule %s: %w", j.rule.ID, err)
 			}
 		}
-		re.MatchTimeout = min(10*timeout, 30*time.Second)
 		names := re.GetGroupNames()
 		cursor := matchCursor{content: j.content}
 		var found []*types.Match
-		match, err := re.FindRunesMatchStartingAt(decodeRunes(nil, j.content), j.from)
+		match, err := initial.FindRunesMatchStartingAt(decodeRunes(nil, j.content), j.from)
 		for match != nil && (j.until == 0 || match.Index < j.until) {
 			found = append(found, cursor.buildMatch(j.blobID, j.rule, match, names, contextLines))
+			if j.until != 0 && match.Index+match.Length >= j.until {
+				break
+			}
 			match, err = re.FindNextMatch(match)
 		}
 		if err != nil && warnf != nil {
