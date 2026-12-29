@@ -13,14 +13,23 @@ type Request struct {
 	Payload json.RawMessage `json:"payload"`
 }
 
+// ScanOptions are opt-in for one request. Only validation contacts providers.
+type ScanOptions struct {
+	Validate      bool   `json:"validate,omitempty"`
+	Score         bool   `json:"score,omitempty"`
+	Accessibility string `json:"accessibility,omitempty"` // public or private
+}
+
 // ScanPayload is the payload for "scan" requests
 type ScanPayload struct {
+	ScanOptions
 	Content string `json:"content"`
 	Source  string `json:"source"`
 }
 
 // ScanBatchPayload is the payload for "scan_batch" requests
 type ScanBatchPayload struct {
+	ScanOptions
 	Items []scanner.ContentItem `json:"items"`
 }
 
@@ -54,6 +63,7 @@ type ValidateResult struct {
 
 // ScanPathPayload is the payload for "scan_path" requests
 type ScanPathPayload struct {
+	ScanOptions
 	Path            string `json:"path"`
 	MaxFileSize     int64  `json:"max_file_size,omitempty"`
 	ExtractArchives string `json:"extract_archives,omitempty"`
@@ -62,6 +72,7 @@ type ScanPathPayload struct {
 
 // ScanGitPayload is the payload for "scan_git" requests
 type ScanGitPayload struct {
+	ScanOptions
 	Path        string `json:"path"`
 	WalkAll     bool   `json:"walk_all,omitempty"`
 	MaxFileSize int64  `json:"max_file_size,omitempty"`
@@ -69,9 +80,10 @@ type ScanGitPayload struct {
 
 // ScanBlobResult is a streaming result for a single blob with matches
 type ScanBlobResult struct {
-	Source  string         `json:"source"`
-	Kind    string         `json:"kind"`
-	Matches []*types.Match `json:"matches"`
+	Source  string                  `json:"source"`
+	Kind    string                  `json:"kind"`
+	Matches []*types.Match          `json:"matches"`
+	Scores  map[string]*types.Score `json:"scores,omitempty"`
 }
 
 // ScanDoneData is the final message after a scan_path or scan_git completes

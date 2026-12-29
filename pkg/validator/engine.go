@@ -96,6 +96,15 @@ func (e *Engine) ValidateMatch(ctx context.Context, match *types.Match) (*types.
 	return e.validateSync(ctx, match, key)
 }
 
+// ValidateUncached bounds concurrent calls without consulting or populating
+// the engine's secret cache. Use for independent requests on a warm worker.
+func (e *Engine) ValidateUncached(ctx context.Context, match *types.Match) (*types.ValidationResult, error) {
+	if len(extractSecret(match)) == 0 {
+		return types.NewValidationResult(types.StatusUndetermined, 0, "no secret value found in match"), nil
+	}
+	return e.validateSync(ctx, match, "")
+}
+
 // CanValidate reports whether any registered validator can handle the given rule ID.
 func (e *Engine) CanValidate(ruleID string) bool {
 	for _, v := range e.validators {
@@ -173,15 +182,30 @@ func (e *Engine) ValidateAsync(ctx context.Context, match *types.Match) <-chan *
 	return result
 }
 
-// validateSync runs the validator on a cache miss and stores its verdict.
+// validateSync stores the verdict only when given a cache key.
 func (e *Engine) validateSync(ctx context.Context, match *types.Match, key string) (*types.ValidationResult, error) {
 	for _, v := range e.validators {
 		if v.CanValidate(match.RuleID) {
+			// Only uncached calls need a slot here: ValidateAsync already
+			// holds one and ValidateMatch retains its synchronous contract.
+			if key == "" {
+				select {
+				case e.sem <- struct{}{}:
+					defer func() { <-e.sem }()
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			}
 			result, err := v.Validate(ctx, match)
 			if err != nil {
 				return types.NewValidationResult(types.StatusUndetermined, 0, fmt.Sprintf("validation error: %v", err)), nil
 			}
-			e.cache.set(key, result)
+			if key != "" {
+				e.cache.set(key, result)
+			}
 			return result, nil
 		}
 	}

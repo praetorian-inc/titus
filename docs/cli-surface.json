@@ -3178,7 +3178,7 @@
     {
       "path": "titus serve",
       "use": "serve",
-      "short": "Run as streaming server for Burp extension integration",
+      "short": "Scan NDJSON requests with optional validation and scoring",
       "runnable": true,
       "flags": [
         {

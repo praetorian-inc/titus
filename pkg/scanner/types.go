@@ -11,8 +11,9 @@ type ContentItem struct {
 
 // ScanResult represents scan results for a single item
 type ScanResult struct {
-	Source  string         `json:"source"`
-	Matches []*types.Match `json:"matches"`
+	Source  string                  `json:"source"`
+	Matches []*types.Match          `json:"matches"`
+	Scores  map[string]*types.Score `json:"scores,omitempty"` // keyed by FindingID
 }
 
 // BatchScanResult represents batch scan results

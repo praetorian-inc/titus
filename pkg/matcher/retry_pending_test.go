@@ -120,3 +120,76 @@ func TestHasPendingRetry_ForwardsThroughWrappers(t *testing.T) {
 
 	assert.False(t, HasPendingRetry(noRetryMatcher{inner}, id))
 }
+
+func TestIsolatedScansDoNotShareRetriesOrRanking(t *testing.T) {
+	rules := []*types.Rule{
+		{ID: "long", Pattern: `marker=(?P<token>[a-z]{6})`},
+		{ID: "short", Pattern: `marker=(?P<token>[a-z]+)`},
+	}
+	for _, r := range rules {
+		r.StructuralID = r.ComputeStructuralID()
+	}
+	m, err := New(Config{Rules: rules})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	input := []byte("marker=sample")
+	id := types.ComputeBlobID(input)
+
+	// A separate caller is still waiting to drain retries for this blob.
+	engine := m.(*dedupMatcher).inner.(*filteringMatcher).inner
+	engine.(interface{ enqueueOrBlacklist(retryJob) }).enqueueOrBlacklist(retryJob{
+		content: input, blobID: id, rule: rules[0],
+	})
+	for _, want := range []string{"short", "long"} {
+		t.Run(want, func(t *testing.T) {
+			t.Parallel()
+			session := &Session{}
+			if want == "short" {
+				session.CanValidate = func(rule string) bool { return rule == "short" }
+			}
+			for range 20 {
+				hits, err := session.Match(m, input, id)
+				require.NoError(t, err)
+				require.Len(t, hits, 1)
+				require.Equal(t, want, hits[0].RuleID)
+				require.True(t, HasPendingRetry(m, id))
+			}
+		})
+	}
+}
+
+func TestRetryLimitSpansBlobsButNotRequests(t *testing.T) {
+	m, err := New(Config{Rules: []*types.Rule{retryPendingRule}})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	engine := m.(*dedupMatcher).inner.(*filteringMatcher).inner.(interface{ isolated(*Session) Matcher })
+	for range 2 {
+		session := &Session{}
+		for i := range retryBlacklistThreshold + 1 {
+			const first = "SECRET_KEY=ABCDEFGHIJ1234567890\n"
+			input := []byte(first + "SECRET_KEY=1234567890ABCDEFGHIJ\n")
+			input = append(input, byte('a'+i))
+			id := types.ComputeBlobID(input)
+			worker := engine.isolated(session)
+			// Simulate a timeout after the first hit. The retry replays
+			// the full blob, including the hit that was already emitted.
+			partial, err := worker.MatchWithBlobID(input[:len(first)], id)
+			require.NoError(t, err)
+			require.Len(t, partial, 1)
+			worker.(interface{ enqueueOrBlacklist(retryJob) }).enqueueOrBlacklist(retryJob{
+				content: input, blobID: id, rule: retryPendingRule,
+			})
+			hits, err := mergeRetries(worker, id, partial)
+			require.NoError(t, err)
+			if i < retryBlacklistThreshold-1 {
+				require.Len(t, hits, 2)
+				require.Equal(t, id, hits[1].BlobID)
+				require.Equal(t, "1234567890ABCDEFGHIJ", string(hits[1].Groups[0]))
+			} else {
+				require.Len(t, hits, 1)
+			}
+			require.Equal(t, partial[0], hits[0])
+			require.False(t, HasPendingRetry(worker, id))
+		}
+	}
+}

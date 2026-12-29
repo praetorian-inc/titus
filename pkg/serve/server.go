@@ -101,9 +101,9 @@ func (s *Server) Run(ctx context.Context) error {
 func (s *Server) processRequest(ctx context.Context, req Request) bool {
 	switch req.Type {
 	case "scan":
-		s.handleScan(req.Payload)
+		s.handleScan(ctx, req.Payload)
 	case "scan_batch":
-		s.handleScanBatch(req.Payload)
+		s.handleScanBatch(ctx, req.Payload)
 	case "validate":
 		s.handleValidate(ctx, req.Payload)
 	case "scan_path":
@@ -129,48 +129,61 @@ func (s *Server) sendReady() {
 
 // Encode the result with its envelope in one pass. Response.Data stays a
 // RawMessage for readers, without marshaling and revalidating it on writes.
-func (s *Server) sendScanResult(kind string, result any) {
-	_ = s.encoder.Encode(struct {
+func (s *Server) sendScanResult(kind string, result any) error {
+	s.encoderMu.Lock()
+	defer s.encoderMu.Unlock()
+	return s.encoder.Encode(struct {
 		Success bool   `json:"success"`
 		Type    string `json:"type"`
 		Data    any    `json:"data"`
 	}{Success: true, Type: kind, Data: result})
 }
 
-func (s *Server) handleScan(payload json.RawMessage) {
+func (s *Server) handleScan(ctx context.Context, payload json.RawMessage) {
 	var p ScanPayload
 	if err := json.Unmarshal(payload, &p); err != nil {
 		s.sendError("scan", err.Error())
 		return
 	}
 
-	result, err := s.core.Scan(p.Content, p.Source)
+	scan, err := s.newScan(p.ScanOptions)
+	if err != nil {
+		s.sendError("scan", err.Error())
+		return
+	}
+	result, err := scan.text(ctx, p.Content, p.Source)
 	if err != nil {
 		s.sendError("scan", err.Error())
 		return
 	}
 
-	types.PopulateSourcePositions([]byte(p.Content), result.Matches)
-	s.sendScanResult("scan", result)
+	_ = s.sendScanResult("scan", result)
 }
 
-func (s *Server) handleScanBatch(payload json.RawMessage) {
+func (s *Server) handleScanBatch(ctx context.Context, payload json.RawMessage) {
 	var p ScanBatchPayload
 	if err := json.Unmarshal(payload, &p); err != nil {
 		s.sendError("scan_batch", err.Error())
 		return
 	}
 
-	result, err := s.core.ScanBatch(p.Items)
+	scan, err := s.newScan(p.ScanOptions)
 	if err != nil {
 		s.sendError("scan_batch", err.Error())
 		return
 	}
 
-	for i, scanResult := range result.Results {
-		types.PopulateSourcePositions([]byte(p.Items[i].Content), scanResult.Matches)
+	result := scanner.BatchScanResult{Results: make([]scanner.ScanResult, len(p.Items))}
+	for i, item := range p.Items {
+		r, err := scan.text(ctx, item.Content, item.Source)
+		if err != nil {
+			s.sendError("scan_batch", err.Error())
+			return
+		}
+		result.Results[i] = r
+		result.Total += len(r.Matches)
 	}
-	s.sendScanResult("scan_batch", result)
+	_ = s.sendScanResult("scan_batch", result)
 }
 
 func (s *Server) handleValidate(ctx context.Context, payload json.RawMessage) {
@@ -203,7 +216,7 @@ func (s *Server) handleValidate(ctx context.Context, payload json.RawMessage) {
 	}
 
 	// Validate the match
-	validationResult, err := s.validator.ValidateMatch(ctx, match)
+	validationResult, err := s.validator.ValidateUncached(ctx, match)
 	if err != nil {
 		s.sendError("validate", err.Error())
 		return
@@ -245,7 +258,7 @@ func (s *Server) handleScanPath(ctx context.Context, payload json.RawMessage) {
 		IgnoreFile:      p.IgnoreFile,
 	})
 
-	s.streamEnumeration(ctx, enumerator, "scan_path")
+	s.streamEnumeration(ctx, enumerator, "scan_path", p.ScanOptions)
 }
 
 func (s *Server) handleScanGit(ctx context.Context, payload json.RawMessage) {
@@ -266,7 +279,7 @@ func (s *Server) handleScanGit(ctx context.Context, payload json.RawMessage) {
 	})
 	enumerator.WalkAll = p.WalkAll
 
-	s.streamEnumeration(ctx, enumerator, "scan_git")
+	s.streamEnumeration(ctx, enumerator, "scan_git", p.ScanOptions)
 }
 
 // streamBlobJob is a unit of work for streamEnumeration's worker pool.
@@ -276,14 +289,16 @@ type streamBlobJob struct {
 	prov    types.Provenance
 }
 
-func (s *Server) streamEnumeration(ctx context.Context, enumerator enum.Enumerator, prefix string) {
+func (s *Server) streamEnumeration(ctx context.Context, enumerator enum.Enumerator, prefix string, opts ScanOptions) {
+	scan, err := s.newScan(opts)
+	if err != nil {
+		s.sendError(prefix, err.Error())
+		return
+	}
 	var totalMatches atomic.Int64
 	var totalBlobs atomic.Int64
 
-	numWorkers := runtime.NumCPU()
-	if numWorkers < 1 {
-		numWorkers = 1
-	}
+	numWorkers := runtime.GOMAXPROCS(0)
 	jobs := make(chan streamBlobJob, 2*numWorkers)
 	g, gctx := errgroup.WithContext(ctx)
 
@@ -305,30 +320,23 @@ func (s *Server) streamEnumeration(ctx context.Context, enumerator enum.Enumerat
 	for range numWorkers {
 		g.Go(func() error {
 			for job := range jobs {
-				matches, err := s.core.ScanBlob(job.content, job.blobID)
-				if err != nil || len(matches) == 0 {
+				r, err := scan.blob(gctx, job.content, job.blobID, job.prov.Path())
+				if err != nil {
+					return err
+				}
+				if len(r.Matches) == 0 {
 					continue
 				}
 
-				types.PopulateSourcePositions(job.content, matches)
-				totalMatches.Add(int64(len(matches)))
-
+				totalMatches.Add(int64(len(r.Matches)))
 				result := ScanBlobResult{
-					Source:  job.prov.Path(),
+					Source:  r.Source,
 					Kind:    job.prov.Kind(),
-					Matches: matches,
+					Matches: r.Matches,
+					Scores:  r.Scores,
 				}
-				data, _ := json.Marshal(result)
-
-				s.encoderMu.Lock()
-				encErr := s.encoder.Encode(Response{
-					Success: true,
-					Type:    prefix + "_result",
-					Data:    data,
-				})
-				s.encoderMu.Unlock()
-				if encErr != nil {
-					return encErr
+				if err := s.sendScanResult(prefix+"_result", result); err != nil {
+					return err
 				}
 			}
 			return nil
@@ -340,17 +348,10 @@ func (s *Server) streamEnumeration(ctx context.Context, enumerator enum.Enumerat
 		return
 	}
 
-	doneData, _ := json.Marshal(ScanDoneData{
+	_ = s.sendScanResult(prefix+"_done", ScanDoneData{
 		TotalMatches: int(totalMatches.Load()),
 		TotalBlobs:   int(totalBlobs.Load()),
 	})
-	s.encoderMu.Lock()
-	_ = s.encoder.Encode(Response{
-		Success: true,
-		Type:    prefix + "_done",
-		Data:    doneData,
-	})
-	s.encoderMu.Unlock()
 }
 
 func (s *Server) sendError(reqType, msg string) {

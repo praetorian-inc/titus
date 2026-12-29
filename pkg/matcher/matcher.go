@@ -1,6 +1,7 @@
 package matcher
 
 import (
+	"sync"
 	"time"
 
 	"github.com/dlclark/regexp2"
@@ -47,6 +48,62 @@ type RetryReporter interface {
 func HasPendingRetry(m Matcher, blobID types.BlobID) bool {
 	r, ok := m.(RetryReporter)
 	return ok && r.HasPendingRetry(blobID)
+}
+
+// Session is shared by all blob workers in one request. Only timeout counts
+// cross blob boundaries. Set CanValidate before the first call to Match.
+type Session struct {
+	CanValidate func(string) bool
+	mu          sync.Mutex
+	timeouts    map[string]int
+}
+
+// Match finishes a blob's retries before filtering and ranking, without
+// changing the shared matcher or exposing the blob to another worker.
+func (s *Session) Match(m Matcher, content []byte, id types.BlobID) ([]*types.Match, error) {
+	switch layer := m.(type) {
+	case *dedupMatcher:
+		hits, err := s.Match(layer.inner, content, id)
+		ranker := *layer.dedup
+		if s.CanValidate != nil {
+			ranker.SetCanValidate(s.CanValidate)
+		}
+		return ranker.Deduplicate(hits), err
+	case *filteringMatcher:
+		hits, err := s.Match(layer.inner, content, id)
+		return layer.filter(hits), err
+	case interface{ isolated(*Session) Matcher }:
+		m = layer.isolated(s)
+	default:
+		// WASM does not queue retries.
+		return m.MatchWithBlobID(content, id)
+	}
+	hits, err := m.MatchWithBlobID(content, id)
+	if err != nil {
+		return hits, err
+	}
+	return mergeRetries(m, id, hits)
+}
+
+func mergeRetries(m Matcher, id types.BlobID, hits []*types.Match) ([]*types.Match, error) {
+	if !HasPendingRetry(m, id) {
+		return hits, nil
+	}
+	recovered, err := m.DrainTimedOut()
+	if err != nil || len(hits) == 0 {
+		return recovered, err
+	}
+	// A timeout in FindNextMatch replays matches already emitted.
+	seen := make(map[string]bool, len(hits))
+	for _, hit := range hits {
+		seen[hit.StructuralID] = true
+	}
+	for _, hit := range recovered {
+		if !seen[hit.StructuralID] {
+			hits = append(hits, hit)
+		}
+	}
+	return hits, nil
 }
 
 // Config for matcher initialization.

@@ -89,7 +89,7 @@ titus explore # Interactively explore scan results
 titus report  # Generate a report from scan results
 titus rules   # Manage detection rules
 titus scan    # Scan a target for secrets
-titus serve   # Run as streaming server for Burp extension integration
+titus serve   # Scan NDJSON requests with optional validation and scoring
 titus version # Show version information
 ```
 <!-- END generated: cli-subcommands -->
@@ -99,6 +99,35 @@ Every subcommand accepts `--help` for its own flags. The top-level `titus <provi
 <!-- BEGIN generated: cli-aliases -->
 The full reference — every subcommand, alias and flag, including the ones hidden from `--help` — is generated into [docs/CLI.md](docs/CLI.md).
 <!-- END generated: cli-aliases -->
+
+### Streaming scans
+
+Run `titus serve` once and send one JSON object per line on stdin. Wait for
+`ready` on stdout. For example:
+
+```json
+{"type":"scan","payload":{"source":"config","content":"...","score":true,"accessibility":"private"}}
+{"type":"scan_batch","payload":{"items":[{"source":"first","content":"..."}],"validate":true,"score":true}}
+{"type":"close"}
+```
+
+`scan`, `scan_batch`, `scan_path` and `scan_git` take the same optional
+payload fields. `score` runs local scorers and returns `scores` by `FindingID`
+on each result with matches. `accessibility` can be `public` (default) or
+`private` (−25). `validate` sends credentials to their providers and adds
+`validation_result` to each match. Both options default to false on every
+request. The standalone `validate` request is still supported.
+
+The worker reuses compiled rules, not verdicts or pending retries between
+blobs. A credential repeated across files, commits or different surrounding
+contexts can trigger multiple provider calls. Requests run in order. For
+streaming scans, read `*_result` messages until `*_done` or an error.
+
+Only give trusted clients access to this protocol: path and Git requests can
+read files accessible to the process. Some validators connect to hosts named
+in scanned content. Leave validation off for untrusted input unless the
+worker's outbound network access is restricted. Isolate untrusted tenants
+in workers with separate filesystem and network permissions.
 
 ## Scanning Options
 
