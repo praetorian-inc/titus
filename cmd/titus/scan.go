@@ -914,6 +914,7 @@ func runRepoScan(cmd *cobra.Command, rt repoTarget) error {
 	cloneEnum := enum.NewCloneEnumerator(repos, enum.Config{
 		MaxFileSize: scanMaxFileSize,
 		IgnoreFile:  scanIgnoreFile,
+		NumReaders:  scanReaders,
 	})
 	cloneEnum.Git = scanGit
 	cloneEnum.Token = token

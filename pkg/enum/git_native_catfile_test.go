@@ -52,26 +52,22 @@ echo '?2222222222222222222222222222222222222222'
 	}
 }
 
-// fakeCatFile puts a "git" on PATH that prints out (with printf %b escapes)
-// and then floods stdout forever, ignoring stdin. A caller that closes stdin
-// and waits without draining or killing it hangs (M1).
-func fakeCatFile(t *testing.T, out string) {
+func fakeCatFile(t *testing.T, script string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("fake git is a POSIX shell script")
 	}
 	bin := t.TempDir()
-	script := "#!/bin/sh\nprintf '%b' \"$TITUS_FAKE_CATFILE\"\nexec yes\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("TITUS_FAKE_CATFILE", out)
 }
 
 // M1: an early error in streamBlobContents returns promptly, even when git
 // keeps writing to stdout and ignores the closed stdin.
 func TestStreamBlobContents_EarlyErrorReturnsPromptly(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
 	id := strings.Repeat("a", 40)
 	errStop := errors.New("stop")
 	cases := []struct {
@@ -92,7 +88,10 @@ func TestStreamBlobContents_EarlyErrorReturnsPromptly(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fakeCatFile(t, tc.out)
+			// Flood stdout and ignore stdin: waiting without draining or
+			// killing this process would hang.
+			t.Setenv("TITUS_FAKE_CATFILE", tc.out)
+			fakeCatFile(t, "#!/bin/sh\nprintf '%b' \"$TITUS_FAKE_CATFILE\"\nexec yes\n")
 			rl, err := parseRevList(strings.NewReader(id + " path.env\n"))
 			if err != nil || len(rl.blobs) != 1 {
 				t.Fatalf("fixture: parseRevList = %d blobs, %v", len(rl.blobs), err)
@@ -105,6 +104,7 @@ func TestStreamBlobContents_EarlyErrorReturnsPromptly(t *testing.T) {
 			t.Cleanup(cancel)
 
 			e := nativeEnum(t.TempDir())
+			e.config.MaxFileSize = 1024
 			done := make(chan error, 1)
 			go func() {
 				done <- e.streamBlobContents(ctx, &rl, &blobIndex{}, repoIdentity{}, func([]byte, types.BlobID, types.Provenance) error {
@@ -118,6 +118,119 @@ func TestStreamBlobContents_EarlyErrorReturnsPromptly(t *testing.T) {
 				}
 			case <-time.After(10 * time.Second):
 				t.Fatal("streamBlobContents did not return within 10s after an early error: git was not stopped or drained")
+			}
+		})
+	}
+}
+
+func TestStreamBlobContents_SecondReaderExit(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
+	// Both readers answer every request. Only the reader whose first
+	// request starts with b fails, and only Wait can observe that error.
+	fakeCatFile(t, `#!/bin/sh
+status=0
+while read -r id; do
+  case "$id" in b*) status=7 ;; esac
+  printf '%s missing\n' "$id"
+done
+exit "$status"
+`)
+	rl, err := parseRevList(strings.NewReader(strings.Repeat("a", 40) + " first\n" + strings.Repeat("b", 40) + " second\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rl.blobs = append(rl.blobs, make([]blobEntry, 8192)...)
+	e := NewGitEnumerator(Config{Root: t.TempDir(), MaxFileSize: 1024})
+	err = e.streamBlobContents(t.Context(), &rl, &blobIndex{}, repoIdentity{}, func([]byte, types.BlobID, types.Provenance) error {
+		t.Fatal("unexpected callback for missing blob")
+		return nil
+	})
+	if rl.missing != len(rl.blobs) || err == nil || !strings.Contains(err.Error(), "exit status 7") {
+		t.Fatalf("got %d missing, err %v; want %d missing and exit status 7", rl.missing, err, len(rl.blobs))
+	}
+}
+
+func TestCatFileReaders(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	for _, tc := range []struct {
+		objects, readers int
+		fileSize         int64
+		want             int
+	}{
+		{8191, 0, 1024, 1},
+		{8192, 0, 1024, 2},
+		{16384, 1, 1024, 1},
+		{16384, 0, 0, 1},
+		{16384, 0, 64 << 20, 1},
+		{16384, 0, 32 << 20, 2},
+		{16384, 0, 16 << 20, 4},
+	} {
+		e := NewGitEnumerator(Config{NumReaders: tc.readers, MaxFileSize: tc.fileSize})
+		if got := e.catFileReaders(tc.objects); got != tc.want {
+			t.Errorf("%d objects, %d readers, max file size %d: got %d readers, want %d", tc.objects, tc.readers, tc.fileSize, got, tc.want)
+		}
+	}
+}
+
+// Mix skipped and decoded responses in the middle of each stream. A
+// misplaced response also changes the primary working-tree path when
+// distinct Git objects have the same decoded content.
+func TestStreamBlobContents_OrderedReaders(t *testing.T) {
+	skipIfNoGit(t)
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(4))
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			dir := t.TempDir()
+			initGitRepoFormat(t, dir, format)
+			plain := hashBlob(t, dir, "same")
+			ids := []string{
+				hashBlob(t, dir, string(encodeUTF16(t, "same", false, true))),
+				plain,
+				hashBlob(t, dir, "binary\x00data"),
+				strings.Repeat("1", len(plain)),           // absent
+				hashBlob(t, dir, strings.Repeat("x", 65)), // over limit
+				hashBlob(t, dir, ""),
+				hashBlob(t, dir, "last"),
+			}
+			const count = 16387 // uneven final stripe; more than a pipe of IDs
+			var rl revList
+			type expectedBlob struct{ path, text string }
+			var want []expectedBlob
+			missing := 0
+			for i := range count {
+				k := i % len(ids)
+				path := strconv.Itoa(i)
+				b, tail, ok := parseRevListLine([]byte(ids[k]+" "+path), len(plain), false)
+				if !ok {
+					t.Fatal("invalid fixture object")
+				}
+				rl.blobs = append(rl.blobs, b)
+				if format == "sha256" {
+					rl.tails = append(rl.tails, tail)
+				}
+				switch k {
+				case 0, 1:
+					want = append(want, expectedBlob{path, "same"})
+				case 5:
+					want = append(want, expectedBlob{path, ""})
+				case 6:
+					want = append(want, expectedBlob{path, "last"})
+				case 3:
+					missing++
+				}
+			}
+			e := NewGitEnumerator(Config{Root: dir, MaxFileSize: 64})
+			calls := 0
+			err := e.streamBlobContents(t.Context(), &rl, &blobIndex{}, repoIdentity{}, func(content []byte, id types.BlobID, p types.Provenance) error {
+				got := expectedBlob{p.Path(), string(content)}
+				if calls >= len(want) || got != want[calls] || id != types.ComputeBlobID(content) {
+					t.Fatalf("unexpected callback %d: %+v with ID %s", calls, got, id.Hex())
+				}
+				calls++
+				return nil
+			})
+			if err != nil || calls != len(want) || rl.missing != missing {
+				t.Fatalf("got %d callbacks, %d missing, err %v; want %d, %d", calls, rl.missing, err, len(want), missing)
 			}
 		})
 	}
@@ -139,7 +252,7 @@ func TestCatFileRequestsAcrossBatches(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got strings.Builder
-		if _, err := io.Copy(&got, &catFileRequests{rl: &rl}); err != nil {
+		if _, err := io.Copy(&got, &catFileRequests{rl: &rl, stride: 1}); err != nil {
 			t.Fatal(err)
 		}
 		if got.String() != want.String() {
