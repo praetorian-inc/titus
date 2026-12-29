@@ -21,6 +21,7 @@ func NewDefaultEngine(workers int) *Engine {
 	validators = append(validators, NewAzureADValidator())
 	validators = append(validators, NewPostgresValidator())
 	validators = append(validators, NewMySQLValidator())
+	validators = append(validators, NewRedisValidator())
 	validators = append(validators, NewSentryDSNValidator())
 	validators = append(validators, NewJenkinsValidator())
 	validators = append(validators, NewBrowserStackValidator())
@@ -47,7 +48,6 @@ func NewDefaultEngine(workers int) *Engine {
 	validators = append(validators, NewAzureSearchValidator())
 	validators = append(validators, NewAppSyncValidator())
 	validators = append(validators, NewPlanetScaleValidator())
-	validators = append(validators, NewRedisValidator())
 
 	// Embedded YAML validators
 	embedded, err := LoadEmbeddedValidators()

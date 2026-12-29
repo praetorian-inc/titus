@@ -6,11 +6,15 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/praetorian-inc/titus/pkg/types"
 )
+
+var redisDebugPort = regexp.MustCompile(`(?i)^,\s*port\s*=\s*(\d{1,5})\b`)
 
 // RedisValidator validates Redis connection credentials by sending an AUTH
 // command over the RESP wire protocol. No external Redis client is needed.
@@ -41,19 +45,29 @@ func (v *RedisValidator) Validate(ctx context.Context, match *types.Match) (*typ
 
 	addr := net.JoinHostPort(host, port)
 	username := v.extractUsername(match)
+	if match.RuleID == "np.redis.1" {
+		username, err = url.PathUnescape(username)
+		if err != nil {
+			return types.NewValidationResult(types.StatusUndetermined, 0, "invalid Redis username encoding"), nil
+		}
+		password, err = url.PathUnescape(password)
+		if err != nil {
+			return types.NewValidationResult(types.StatusUndetermined, 0, "invalid Redis password encoding"), nil
+		}
+	}
 
 	reply, err := v.authRedis(ctx, addr, username, password, useTLS)
 	if err != nil {
-		return types.NewValidationResult(types.StatusUndetermined, 0.5, fmt.Sprintf("connection failed: %v", err)), nil
+		return types.NewValidationResult(types.StatusUndetermined, 0.5, "Redis connection or protocol error"), nil
 	}
 
 	if reply == "+OK" {
 		return types.NewValidationResult(types.StatusValid, 1.0, fmt.Sprintf("valid Redis credentials at %s", addr)), nil
 	}
-	if strings.Contains(reply, "ERR") && (strings.Contains(reply, "AUTH") || strings.Contains(reply, "invalid") || strings.Contains(reply, "wrong")) {
-		return types.NewValidationResult(types.StatusInvalid, 1.0, fmt.Sprintf("credentials rejected: %s", reply)), nil
+	if strings.HasPrefix(reply, "-WRONGPASS ") || strings.HasPrefix(reply, "-ERR invalid password") {
+		return types.NewValidationResult(types.StatusInvalid, 1.0, "Redis credentials rejected"), nil
 	}
-	return types.NewValidationResult(types.StatusUndetermined, 0.5, fmt.Sprintf("unexpected reply: %s", reply)), nil
+	return types.NewValidationResult(types.StatusUndetermined, 0.5, "unexpected Redis AUTH response"), nil
 }
 
 func (v *RedisValidator) extractCredentials(match *types.Match) (password, host, port string, useTLS bool, err error) {
@@ -71,10 +85,14 @@ func (v *RedisValidator) extractCredentials(match *types.Match) (password, host,
 	port = "6379"
 	if p, ok := match.NamedGroups["port"]; ok && len(p) > 0 {
 		port = string(p)
+	} else if match.RuleID == "np.redis.2" {
+		// The Python rule ends at the hostname, just before the port.
+		if p := redisDebugPort.FindSubmatch(match.Snippet.After); p != nil {
+			port = string(p[1])
+		}
 	}
-	// Detect TLS from the URI scheme in the full match.
-	snippet := string(match.Snippet.Matching)
-	useTLS = strings.HasPrefix(snippet, "rediss://")
+	snippet := strings.ToLower(string(match.Snippet.Matching))
+	useTLS = strings.HasPrefix(snippet, "rediss://") || strings.Contains(snippet, "redis.connection.sslconnection(")
 	return string(pw), string(h), port, useTLS, nil
 }
 
@@ -87,14 +105,16 @@ func (v *RedisValidator) extractUsername(match *types.Match) string {
 
 // authRedis opens a TCP (or TLS) connection and sends a RESP AUTH command.
 func (v *RedisValidator) authRedis(ctx context.Context, addr, username, password string, useTLS bool) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, v.timeout)
+	defer cancel()
 	var conn net.Conn
 	var err error
 	if v.dial != nil {
 		conn, err = v.dial(ctx, "tcp", addr, useTLS)
 	} else {
-		dialer := &net.Dialer{Timeout: v.timeout}
+		dialer := databaseDialer(v.timeout)
 		if useTLS {
-			conn, err = tls.DialWithDialer(dialer, "tcp", addr, &tls.Config{InsecureSkipVerify: true})
+			conn, err = (&tls.Dialer{NetDialer: dialer}).DialContext(ctx, "tcp", addr)
 		} else {
 			conn, err = dialer.DialContext(ctx, "tcp", addr)
 		}
@@ -103,7 +123,8 @@ func (v *RedisValidator) authRedis(ctx context.Context, addr, username, password
 		return "", err
 	}
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(v.timeout))
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 
 	// Build AUTH command in RESP format.
 	var cmd string
@@ -116,9 +137,9 @@ func (v *RedisValidator) authRedis(ctx context.Context, addr, username, password
 		return "", fmt.Errorf("write AUTH: %w", err)
 	}
 
-	line, err := bufio.NewReader(conn).ReadString('\n')
+	line, err := bufio.NewReader(conn).ReadSlice('\n')
 	if err != nil {
 		return "", fmt.Errorf("read reply: %w", err)
 	}
-	return strings.TrimRight(line, "\r\n"), nil
+	return strings.TrimRight(string(line), "\r\n"), nil
 }

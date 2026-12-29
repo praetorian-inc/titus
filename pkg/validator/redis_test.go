@@ -3,9 +3,10 @@ package validator
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/praetorian-inc/titus/pkg/types"
 	"github.com/stretchr/testify/assert"
@@ -82,7 +83,7 @@ func TestRedisValidator_ValidCredentials(t *testing.T) {
 	v, _ := testRedisValidator(t, "+OK")
 	result, err := v.Validate(context.Background(), &types.Match{
 		NamedGroups: map[string][]byte{"password": []byte("good"), "host": []byte("redis.example.com")},
-		Snippet:     types.Snippet{Matching: []byte("redis://x:good@redis.example.com:6379")},
+		Snippet:     types.Snippet{Matching: []byte("redis://")},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, types.StatusValid, result.Status)
@@ -92,7 +93,7 @@ func TestRedisValidator_InvalidCredentials(t *testing.T) {
 	v, _ := testRedisValidator(t, "-ERR invalid password")
 	result, err := v.Validate(context.Background(), &types.Match{
 		NamedGroups: map[string][]byte{"password": []byte("bad"), "host": []byte("redis.example.com")},
-		Snippet:     types.Snippet{Matching: []byte("redis://x:bad@redis.example.com:6379")},
+		Snippet:     types.Snippet{Matching: []byte("redis://")},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, types.StatusInvalid, result.Status)
@@ -100,11 +101,66 @@ func TestRedisValidator_InvalidCredentials(t *testing.T) {
 
 func TestRedisValidator_ConnectionRefused(t *testing.T) {
 	v := NewRedisValidator()
-	v.timeout = 1 * time.Second
+	v.dial = func(context.Context, string, string, bool) (net.Conn, error) {
+		return nil, fmt.Errorf("connection refused")
+	}
 	result, err := v.Validate(context.Background(), &types.Match{
 		NamedGroups: map[string][]byte{"password": []byte("x"), "host": []byte("192.0.2.1"), "port": []byte("1")},
-		Snippet:     types.Snippet{Matching: []byte("redis://x@192.0.2.1:1")},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, types.StatusUndetermined, result.Status)
+}
+
+func TestRedisValidator_AUTH(t *testing.T) {
+	for _, tc := range []struct {
+		rule, prefix, after, user, password, addr, auth string
+	}{
+		{"np.redis.1", "REDISS://", "", "u%40", "a%20b+c", "cache.test:6379", "*3\r\n$4\r\nAUTH\r\n$2\r\nu@\r\n$5\r\na b+c\r\n"},
+		{"np.redis.2", "redis.connection.SSLConnection(", ",port=10000,db=0)", "", "a+b", "cache.test:10000", "*2\r\n$4\r\nAUTH\r\n$3\r\na+b\r\n"},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			v := NewRedisValidator()
+			v.dial = func(_ context.Context, _, addr string, secure bool) (net.Conn, error) {
+				require.Equal(t, tc.addr, addr)
+				require.True(t, secure)
+				client, server := net.Pipe()
+				go func() {
+					defer func() { _ = server.Close() }()
+					buf := make([]byte, len(tc.auth))
+					_, err := io.ReadFull(server, buf)
+					assert.NoError(t, err)
+					assert.Equal(t, tc.auth, string(buf))
+					_, _ = io.WriteString(server, "-WRONGPASS rejected "+tc.password+"\r\n")
+				}()
+				return client, nil
+			}
+			result, err := v.Validate(context.Background(), &types.Match{
+				RuleID: tc.rule,
+				NamedGroups: map[string][]byte{
+					"username": []byte(tc.user), "password": []byte(tc.password), "host": []byte("cache.test"),
+				},
+				Snippet: types.Snippet{Matching: []byte(tc.prefix), After: []byte(tc.after)},
+			})
+			require.NoError(t, err)
+			require.Equal(t, types.StatusInvalid, result.Status)
+			require.NotContains(t, result.Message, tc.password)
+		})
+	}
+}
+
+func TestRedisValidator_BoundedReplyAndCacheIsolation(t *testing.T) {
+	v, _ := testRedisValidator(t, "+OK")
+	engine := NewEngine(1, v)
+	hit := &types.Match{RuleID: "np.redis.1", NamedGroups: map[string][]byte{
+		"host": []byte("first.test"), "password": []byte("shared"),
+	}}
+	first, err := engine.ValidateMatch(context.Background(), hit)
+	require.NoError(t, err)
+	require.Equal(t, types.StatusValid, first.Status)
+	other, _ := testRedisValidator(t, strings.Repeat("x", 8192))
+	v.dial = other.dial
+	hit.NamedGroups["host"] = []byte("second.test")
+	second, err := engine.ValidateMatch(context.Background(), hit)
+	require.NoError(t, err)
+	require.Equal(t, types.StatusUndetermined, second.Status)
 }
