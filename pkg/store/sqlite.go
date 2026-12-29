@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/praetorian-inc/titus/pkg/types"
@@ -26,6 +27,8 @@ type dbLike interface {
 type SQLiteStore struct {
 	db *sql.DB // root connection (nil for tx-scoped stores)
 	e  dbLike  // active execer: db or tx
+
+	blobInsert, provenanceInsert batchStatement
 }
 
 func init() {
@@ -60,9 +63,31 @@ func NewSQLite(path string) (*SQLiteStore, error) {
 	return &SQLiteStore{db: db, e: db}, nil
 }
 
-func (s *SQLiteStore) AddBlob(id types.BlobID, size int64) error {
-	_, err := s.e.Exec("INSERT OR IGNORE INTO blobs (id, size) VALUES (?, ?)", id.Hex(), size)
+const insertBlob = "INSERT OR IGNORE INTO blobs (id, size) VALUES (?, ?)"
+
+// Each scan batch repeats the same two inserts for every blob. Prepare on
+// first use; sql.Tx closes both statements on commit or rollback.
+type batchStatement struct {
+	once sync.Once
+	stmt *sql.Stmt
+	err  error
+}
+
+func (s *SQLiteStore) insert(b *batchStatement, query string, args ...any) error {
+	if s.db != nil {
+		_, err := s.e.Exec(query, args...)
+		return err
+	}
+	b.once.Do(func() { b.stmt, b.err = s.e.Prepare(query) })
+	if b.err != nil {
+		return b.err
+	}
+	_, err := b.stmt.Exec(args...)
 	return err
+}
+
+func (s *SQLiteStore) AddBlob(id types.BlobID, size int64) error {
+	return s.insert(&s.blobInsert, insertBlob, id.Hex(), size)
 }
 
 func (s *SQLiteStore) AddRule(r *types.Rule) error {
@@ -269,6 +294,12 @@ func (s *SQLiteStore) FindingExists(structuralID string) (bool, error) {
 	return count > 0, err
 }
 
+const insertProvenance = `INSERT INTO provenance
+	(blob_id, type, path, repo_path, commit_hash, author_name, author_email, author_timestamp, committer_name, committer_email, committer_timestamp, commit_message, locations_truncated, host)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT(blob_id, type, path, repo_path, commit_hash)
+	DO UPDATE SET host = excluded.host WHERE provenance.host IS NULL`
+
 func (s *SQLiteStore) AddProvenance(blobID types.BlobID, prov types.Provenance) error {
 	key, err := provenanceKeyOf(prov)
 	if err != nil {
@@ -299,11 +330,7 @@ func (s *SQLiteStore) AddProvenance(blobID types.BlobID, prov types.Provenance) 
 	// An existing row is kept unchanged except that a NULL host (written
 	// before the host was recorded) is filled; a recorded host is never
 	// overwritten.
-	_, err = s.e.Exec(`INSERT INTO provenance
-		(blob_id, type, path, repo_path, commit_hash, author_name, author_email, author_timestamp, committer_name, committer_email, committer_timestamp, commit_message, locations_truncated, host)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(blob_id, type, path, repo_path, commit_hash)
-		DO UPDATE SET host = excluded.host WHERE provenance.host IS NULL`,
+	err = s.insert(&s.provenanceInsert, insertProvenance,
 		blobID.Hex(), key.kind, key.path, key.repoPath, key.commitHash,
 		authorName, authorEmail, authorTimestamp,
 		committerName, committerEmail, committerTimestamp,
@@ -614,7 +641,7 @@ func (s *SQLiteStore) ExecBatch(fn func(Store) error) error {
 	if err != nil {
 		return fmt.Errorf("beginning transaction: %w", err)
 	}
-	txStore := &SQLiteStore{e: tx} // db is nil; ExecBatch on txStore would panic, which is correct
+	txStore := &SQLiteStore{e: tx}
 	if err := fn(txStore); err != nil {
 		_ = tx.Rollback()
 		return err
