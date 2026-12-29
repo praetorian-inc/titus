@@ -259,24 +259,39 @@ func convertYAMLRule(yr yamlRule) (*types.Rule, error) {
 			}
 			target(req.IgnorePEMSHA256.capture).IgnorePEMSHA256 = strings.ToLower(digest)
 		}
-		if len(r.PatternRequirements.ByCapture) > 0 {
-			// Check actual captures, not text in regex comments or literals.
-			re, err := regexp2.Compile(r.Pattern, regexp2.RE2|regexp2.Multiline)
-			if err != nil {
-				re, err = regexp2.Compile(r.Pattern, regexp2.None)
-				if err != nil {
-					return nil, fmt.Errorf("rule %s: %w", r.ID, err)
-				}
-			}
-			for name := range r.PatternRequirements.ByCapture {
-				if (name[0] >= '0' && name[0] <= '9') || re.GroupNumberFromName(name) < 1 {
-					return nil, fmt.Errorf("rule %s: pattern_requirements capture %q is not a named group", r.ID, name)
-				}
-			}
+		if err := ValidateRequirementTargets(r); err != nil {
+			return nil, err
 		}
 	}
 	r.StructuralID = r.ComputeStructuralID()
 	return r, nil
+}
+
+// ValidateRequirementTargets checks both YAML and JSON rules against actual
+// captures, not text in regex comments or literals.
+func ValidateRequirementTargets(r *types.Rule) error {
+	if r == nil {
+		return fmt.Errorf("null rule")
+	}
+	if r.PatternRequirements == nil || len(r.PatternRequirements.ByCapture) == 0 {
+		return nil
+	}
+	re, err := regexp2.Compile(r.Pattern, regexp2.RE2|regexp2.Multiline)
+	if err != nil {
+		re, err = regexp2.Compile(r.Pattern, regexp2.None)
+		if err != nil {
+			return fmt.Errorf("rule %s: %w", r.ID, err)
+		}
+	}
+	for name, checks := range r.PatternRequirements.ByCapture {
+		if name == "" || (name[0] >= '0' && name[0] <= '9') || re.GroupNumberFromName(name) < 1 {
+			return fmt.Errorf("rule %s: pattern_requirements capture %q is not a named group", r.ID, name)
+		}
+		if checks == nil || len(checks.ByCapture) != 0 {
+			return fmt.Errorf("rule %s: invalid requirements for capture %q", r.ID, name)
+		}
+	}
+	return nil
 }
 
 var namedGroupRe = regexp.MustCompile(`\(\?P?<([A-Za-z_][A-Za-z0-9_]*)>`)

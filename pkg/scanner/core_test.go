@@ -21,6 +21,16 @@ func buildRulesJSON(rules []*types.Rule) string {
 	return string(b)
 }
 
+func TestCoreRejectsInvalidJSONCaptureTargets(t *testing.T) {
+	for _, target := range []string{`"missing":{"min_digits":1}`, `"":{}`, `"token":null`, `"token":{"by_capture":{"token":{}}}`} {
+		core, err := NewCore(`[{"ID":"pair","Pattern":"(?P<token>[a-z]+)","PatternRequirements":{"by_capture":{`+target+`}}}]`, nil)
+		if core != nil {
+			core.Close()
+		}
+		require.ErrorContains(t, err, "capture", target)
+	}
+}
+
 // TestCore_Scan_DeduplicatesCrossRuleMatches verifies that Scan applies
 // cross-rule deduplication before returning results.
 //
