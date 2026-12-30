@@ -1,0 +1,28 @@
+# pkg/validator/validators/nodecode.yaml
+# Nodecode API Key Validator
+#
+# Nodecode (https://nodecode.ai/cyber) serves Cyber v1 (nodecode-cyber-v1) over
+# an OpenAI-compatible API authenticated by bearer keys (`sk-nc-...`).
+#
+# GET https://api.nodecode.ai/v1/models with an Authorization header validates
+# the bearer key at zero inference cost (200 = active key, 401/403 = invalid or
+# revoked).
+
+validators:
+
+- name: nodecode-api-key
+  rule_ids:
+    - kingfisher.nodecode.1
+
+  http:
+    method: GET
+    url: "https://api.nodecode.ai/v1/models"
+    auth:
+      type: bearer
+      secret_group: "key"
+    headers:
+      - name: "Accept"
+        value: "application/json"
+
+    success_codes: [200]
+    failure_codes: [401, 403]
