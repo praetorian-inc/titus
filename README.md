@@ -73,6 +73,10 @@ Results are written to a datastore (`titus.ds` by default) and printed to the co
 
 For large `--git` scans, Titus reads history with up to four `git cat-file` processes and delivers blobs in Git's original order. `--readers 1` selects a single reader. Unlimited file sizes also use one reader; otherwise Titus caps parallel read-ahead at 64 MiB of raw blob data, separate from matcher and Git memory.
 
+To rescan a repository, run `titus scan --git --incremental --output titus.ds path/to/repo` against the same datastore. Titus checks the current history and working tree for new locations, but skips matching stored content. With SHA-1 repositories and Git supporting `cat-file --batch-command`, it requests only metadata for recognized text blobs. Other objects and older Git versions use the normal reads. The byte count includes reused content, not just bytes read from disk.
+
+Use a fresh datastore to recheck old content after changing rules or validation settings. Incremental scans retain earlier findings and locations, including those from paths that have since been deleted.
+
 Both native matchers limit decoded regex input to 5 MiB windows (up to 20 MiB of runes per active scan). The original blob, results, worker queues and retries are separate. The portable matcher keeps 64 KiB of context on either side of interior boundaries. Custom patterns needing more context than the overlap are not guaranteed to match across a boundary. Keep `--max-file-size` set when scanning untrusted input.
 
 SQLite keeps each new match's `FindingID` and `NamedGroups` for later reports. Older datastores open without a reset. Matches written before these fields were stored retain an empty ID and null named captures.

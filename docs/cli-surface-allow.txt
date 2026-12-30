@@ -13,6 +13,7 @@
 --all          # git rev-list --all --objects, in pkg/enum/git_native.go's history walk
 --objects      # git rev-list --all --objects, in pkg/enum/git_native.go's history walk
 --batch        # git cat-file --batch, the blob-streaming phase in pkg/enum/git_native.go
+--batch-command # git cat-file --batch-command, the incremental Git reader in pkg/enum/git_native.go and README.md
 --diff-filter  # git log --diff-filter=ARC, why pkg/enum/commit_metadata.go accepts renames and copies
 --stdin        # git hash-object --stdin, the command that produced the expected hashes in pkg/types/blobid_test.go
 --digest       # curl --user ... --digest, the Atlas API call pkg/atlas/credentials.go's third pattern matches

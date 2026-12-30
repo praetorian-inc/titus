@@ -21,6 +21,7 @@ type dbLike interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	QueryRow(query string, args ...any) *sql.Row
 	Query(query string, args ...any) (*sql.Rows, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	Prepare(query string) (*sql.Stmt, error)
 }
 
@@ -100,6 +101,45 @@ func (s *SQLiteStore) BlobExists(id types.BlobID) (bool, error) {
 	var count int
 	err := s.e.QueryRow("SELECT COUNT(*) FROM blobs WHERE id = ?", id.Hex()).Scan(&count)
 	return count > 0, err
+}
+
+// GitBlobState is one previously stored primary provenance key per text
+// blob. A different key requires the usual upsert; it is never a cache miss
+// for the text itself.
+type GitBlobState struct {
+	Size    int64
+	Path    string
+	Commit  string
+	Matched bool
+}
+
+// GitBlobs snapshots one repository before enumeration starts. Do not hold
+// rows open across scan callbacks: the workers share this single connection.
+// Legacy NULL hosts must still go through AddProvenance to fill the host.
+func (s *SQLiteStore) GitBlobs(ctx context.Context, repository string) (map[types.BlobID]GitBlobState, error) {
+	rows, err := s.e.QueryContext(ctx, `
+		SELECT b.id, b.size, p.path, p.commit_hash,
+			EXISTS (SELECT 1 FROM matches m WHERE m.blob_id = b.id)
+		FROM provenance p JOIN blobs b ON b.id = p.blob_id
+		WHERE p.type = 'git' AND p.repo_path = ? AND p.host IS NOT NULL
+			AND p.path IS NOT NULL AND p.commit_hash IS NOT NULL`, repository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	blobs := make(map[types.BlobID]GitBlobState)
+	for rows.Next() {
+		var id types.BlobID
+		var state GitBlobState
+		if err := rows.Scan(&id, &state.Size, &state.Path, &state.Commit, &state.Matched); err != nil {
+			return nil, err
+		}
+		blobs[id] = state
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return blobs, nil
 }
 
 func (s *SQLiteStore) AddMatch(m *types.Match) error {
