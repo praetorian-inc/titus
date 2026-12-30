@@ -59,7 +59,8 @@ func gitBinaryAvailable() bool {
 //     which are marked as possibly missing locations. Its failure fails the
 //     enumeration, as rev-list's does.
 //
-// Phase 2 streams blob content through ordered git cat-file --batch readers
+// Incremental scans load the repository's cached text IDs alongside the index.
+// Phase 2 streams blob content or metadata through ordered cat-file readers
 // and invokes the callback once per text blob in rev-list order.
 func (e *GitEnumerator) enumerateAllHistoryNative(ctx context.Context, callback func(content []byte, blobID types.BlobID, prov types.Provenance) error) error {
 	root := e.config.Root
@@ -94,6 +95,9 @@ func (e *GitEnumerator) enumerateAllHistoryNative(ctx context.Context, callback 
 	g.Go(func() error {
 		remoteHost, remoteID, remoteOK = originIdentity(gctx, root)
 		top = repoTop(gctx, root)
+		if cache := e.config.GitCache; cache != nil {
+			return cache.LoadGitBlobs(gctx, e.repoIdentity(remoteHost, remoteID, remoteOK).path)
+		}
 		return nil
 	})
 	g.Go(func() error {
@@ -267,6 +271,9 @@ func runRevList(ctx context.Context, dir string, stdin io.Reader, args ...string
 // revList is the parsed output of git rev-list --objects.
 type revList struct {
 	blobs []blobEntry
+	// infoOnly parallels blobs when --batch-command is available and
+	// some SHA-1 IDs have stored text. Both ends of each pipe consult it.
+	infoOnly []bool
 	// tails holds bytes 20-31 of each SHA-256 object id, parallel to blobs,
 	// so cat-file can be given the full id. It is nil in a SHA-1
 	// repository, which therefore pays nothing for SHA-256 support.
@@ -281,6 +288,33 @@ type revList struct {
 
 // sha256 reports whether the repository uses SHA-256 object ids.
 func (rl *revList) sha256() bool { return rl.tails != nil }
+
+func (rl *revList) cached(i int) bool {
+	return rl.infoOnly != nil && rl.infoOnly[i]
+}
+
+// A decoded UTF-16 blob is stored under its UTF-8 ID, not its Git ID,
+// so it still takes the content path. SHA-256 IDs never use the cache.
+func (e *GitEnumerator) planGitReads(ctx context.Context, rl *revList) {
+	cache := e.config.GitCache
+	if cache == nil || rl.sha256() {
+		return
+	}
+	for i, blob := range rl.blobs {
+		if !cache.HasGitBlob(types.BlobID(blob.hash)) {
+			continue
+		}
+		if rl.infoOnly == nil {
+			// Probe with empty input. Older Git must use --batch for the
+			// entire walk; never replay callbacks after a stream error.
+			if hardenedGit(ctx, e.config.Root, "cat-file", "--batch-command", "--buffer").Run() != nil {
+				return
+			}
+			rl.infoOnly = make([]bool, len(rl.blobs))
+		}
+		rl.infoOnly[i] = true
+	}
+}
 
 // objectHex returns the full hex object id of blobs[i].
 func (rl *revList) objectHex(dst []byte, i int) []byte {
@@ -473,14 +507,28 @@ func (r *catFileRequests) Read(p []byte) (int, error) {
 	if r.next >= len(r.rl.blobs) {
 		return 0, io.EOF
 	}
-	// Leave room for a full SHA-256 ID and newline, even in SHA-1 repos.
-	if len(p) < 65 {
+	// Leave room for the widest request and an explicit batch flush.
+	width := 65
+	if r.rl.infoOnly != nil {
+		width = len("contents ") + sha1HexLen + 1 + len("flush\n")
+	}
+	if len(p) < width {
 		return 0, io.ErrShortBuffer
 	}
 	out := p[:0:len(p)]
-	for r.next < len(r.rl.blobs) && cap(out)-len(out) >= 65 {
+	for r.next < len(r.rl.blobs) && cap(out)-len(out) >= width {
+		if r.rl.infoOnly != nil {
+			if r.rl.cached(r.next) {
+				out = append(out, "info "...)
+			} else {
+				out = append(out, "contents "...)
+			}
+		}
 		out = append(r.rl.objectHex(out, r.next), '\n')
 		r.next += r.stride
+	}
+	if r.rl.infoOnly != nil {
+		out = append(out, "flush\n"...)
 	}
 	return len(out), nil
 }
@@ -508,11 +556,12 @@ type catFileStream struct {
 
 type catFileResult struct {
 	content []byte // nil when skipped; a zero-length blob is non-nil
+	cached  bool   // metadata only: still report the blob's current locations
 	missing bool
 	err     error
 }
 
-func readCatFile(r *bufio.Reader, want []byte, limit int64) catFileResult {
+func readCatFile(r *bufio.Reader, want []byte, limit int64, infoOnly bool) catFileResult {
 	header, err := r.ReadString('\n')
 	if err != nil {
 		return catFileResult{err: fmt.Errorf("git cat-file: read header: %w", err)}
@@ -523,6 +572,10 @@ func readCatFile(r *bufio.Reader, want []byte, limit int64) catFileResult {
 	}
 	if missing {
 		return catFileResult{missing: true}
+	}
+	if infoOnly {
+		// An info response has no body or trailing delimiter to discard.
+		return catFileResult{cached: kind == "blob" && (limit <= 0 || size <= limit)}
 	}
 	if kind != "blob" || (limit > 0 && size > limit) {
 		if _, err := io.CopyN(io.Discard, r, size+1); err != nil {
@@ -545,7 +598,7 @@ func readCatFile(r *bufio.Reader, want []byte, limit int64) catFileResult {
 func (s catFileStream) prefetch(ctx context.Context, rl *revList, first, stride int, limit int64) {
 	var req [64]byte
 	for i := first; i < len(rl.blobs); i += stride {
-		result := readCatFile(s.reader, rl.objectHex(req[:0], i), limit)
+		result := readCatFile(s.reader, rl.objectHex(req[:0], i), limit, rl.cached(i))
 		select {
 		case s.ready <- result:
 		case <-ctx.Done():
@@ -571,7 +624,11 @@ func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx
 	// Stripe requests across Git processes to overlap pack decompression.
 	// Each process sees every nth request, in order.
 	n := e.catFileReaders(len(rl.blobs))
+	e.planGitReads(ctx, rl)
 	args := []string{"cat-file", "--batch", "--buffer"}
+	if rl.infoOnly != nil {
+		args[1] = "--batch-command"
+	}
 	if n > 1 {
 		// Divide Git's default 96 MiB delta-base cache across the readers
 		// rather than multiplying it by the number of processes.
@@ -626,7 +683,7 @@ func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx
 		}
 		var result catFileResult
 		if n == 1 {
-			result = readCatFile(streams[0].reader, rl.objectHex(req[:0], i), e.config.MaxFileSize)
+			result = readCatFile(streams[0].reader, rl.objectHex(req[:0], i), e.config.MaxFileSize, rl.cached(i))
 		} else {
 			select {
 			case result = <-streams[i%n].ready:
@@ -639,6 +696,12 @@ func (e *GitEnumerator) streamBlobContents(ctx context.Context, rl *revList, idx
 		}
 		if result.missing {
 			rl.missing++
+			continue
+		}
+		if result.cached {
+			if err := callback(nil, types.BlobID(blob.hash), blobProvenance(blob, idx, id)); err != nil {
+				return err
+			}
 			continue
 		}
 		if result.content == nil {

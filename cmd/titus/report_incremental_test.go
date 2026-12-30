@@ -105,6 +105,40 @@ func TestScanIncremental_ReportParity(t *testing.T) {
 	assert.Contains(t, all.repoValues(), "github.com/acme/api")
 }
 
+// A stored match still gains paths, and changing the primary path of a
+// clean blob must update report sources even though there is no match.
+func TestScanIncremental_MixedGitHistory(t *testing.T) {
+	repo, ds := t.TempDir(), tempDatastore(t)
+	const clean = "public notes\n"
+	gitRepoForTest(t, repo, "", map[string]string{"z.env": locTestSecret, "z.txt": clean})
+	setIncremental(t, false)
+	scanForTest(t, repo, ds, "json", true)
+
+	writeFileForTest(t, filepath.Join(repo, "a.env"), locTestSecret)
+	writeFileForTest(t, filepath.Join(repo, "a.txt"), clean)
+	writeFileForTest(t, filepath.Join(repo, "new.env"), "token: synthetic_1_New12345\n")
+	gitForTest(t, repo, "add", "-A")
+	gitForTest(t, repo, "commit", "-qm", "new and reused blobs")
+	writeFileForTest(t, filepath.Join(repo, "untracked.env"), locTestSecret)
+
+	control := scanJSONMatches(t, scanForTest(t, repo, tempDatastore(t), "json", true))
+	require.Len(t, control, 2)
+	setIncremental(t, true)
+	for range 2 {
+		got := scanJSONMatches(t, scanForTest(t, repo, ds, "json", true))
+		require.ElementsMatch(t, control, got)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(ds, "datastore.db"))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	var paths, locations int
+	id := types.ComputeBlobID([]byte(clean)).Hex()
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM provenance WHERE blob_id = ? AND path IN ('a.txt', 'z.txt')`, id).Scan(&paths))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM blob_locations WHERE blob_id = ?`, id).Scan(&locations))
+	assert.Equal(t, 2, paths)
+	assert.Zero(t, locations)
+}
+
 // S-T010 / R16-2: rescanning a datastore whose provenance has a NULL host
 // fills the host, so the source is no longer marked host not recorded.
 func TestScanIncremental_LegacyRescanFillsHost(t *testing.T) {

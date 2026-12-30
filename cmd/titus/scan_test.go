@@ -72,7 +72,7 @@ func TestCreateEnumerator_GitReturnsCombined(t *testing.T) {
 	// so that both git history and the working tree are scanned.
 	target := t.TempDir()
 
-	e, err := createEnumerator(target, true)
+	e, err := createEnumerator(target, true, nil)
 	require.NoError(t, err)
 
 	_, ok := e.(*enum.CombinedEnumerator)
@@ -82,7 +82,7 @@ func TestCreateEnumerator_GitReturnsCombined(t *testing.T) {
 func TestCreateEnumerator_NoGitReturnsFilesystem(t *testing.T) {
 	target := t.TempDir()
 
-	e, err := createEnumerator(target, false)
+	e, err := createEnumerator(target, false, nil)
 	require.NoError(t, err)
 
 	_, ok := e.(*enum.FilesystemEnumerator)
@@ -103,7 +103,7 @@ func TestCreateEnumerator_InvalidTarget(t *testing.T) {
 	// The filesystem enumerator it returns walks the target as its root,
 	// so a missing path yields no blobs and a warning naming that path.
 	const target = "/nonexistent/path/xyz"
-	e, err := createEnumerator(target, false)
+	e, err := createEnumerator(target, false, nil)
 	require.NoError(t, err)
 	fsEnum, ok := e.(*enum.FilesystemEnumerator)
 	require.True(t, ok, "createEnumerator(useGit=false) should return *enum.FilesystemEnumerator, got %T", e)

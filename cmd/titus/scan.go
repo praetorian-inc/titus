@@ -144,6 +144,7 @@ func init() {
 // blobJob represents a unit of work for the worker pool.
 type blobJob struct {
 	content []byte
+	size    int64 // decoded size, including when cached Git content is omitted
 	blobID  types.BlobID
 	prov    types.Provenance
 	// known marks a blob an earlier --incremental scan already matched: it is
@@ -298,11 +299,12 @@ func runScan(cmd *cobra.Command, args []string) error {
 	accessibility := ResolveAccessibility(scanAccessibility, target, ghToken)
 
 	// Create enumerator
+	producer := scanProducer{store: s, matcher: m}
 	var enumerator enum.Enumerator
 	if isDockerTarget {
 		enumerator, err = createDockerEnumerator(dockerImage)
 	} else {
-		enumerator, err = createEnumerator(target, scanGit)
+		enumerator, err = createEnumerator(target, scanGit, producer.gitCache())
 	}
 	if err != nil {
 		return fmt.Errorf("creating enumerator: %w", err)
@@ -312,9 +314,6 @@ func runScan(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 	var matchCount atomic.Int64
 	var findingCount atomic.Int64
-	var skippedCount atomic.Int64
-	var totalBytes atomic.Int64
-	var blobCount atomic.Int64
 	startTime := time.Now()
 
 	numWorkers := scanWorkers
@@ -332,39 +331,10 @@ func runScan(cmd *cobra.Command, args []string) error {
 
 	// Producer: enumerate blobs and send to workers (NO DB writes)
 	g.Go(func() error {
-		defer close(jobs)
 		if verbose {
 			fmt.Fprintf(os.Stderr, "[enumerate] Starting enumeration of %s\n", target)
 		}
-		return enumerator.Enumerate(ctx, func(content []byte, blobID types.BlobID, prov types.Provenance) error {
-			totalBytes.Add(int64(len(content)))
-			count := blobCount.Add(1)
-			if verbose && count%1000 == 0 {
-				fmt.Fprintf(os.Stderr, "[enumerate] %d files discovered (%d bytes)\n", count, totalBytes.Load())
-			}
-
-			// Check for incremental scanning
-			job := blobJob{content: content, blobID: blobID, prov: prov}
-			if scanIncremental {
-				send, skipped, err := incrementalJob(s, m, &job)
-				if err != nil {
-					return err
-				}
-				if skipped {
-					skippedCount.Add(1)
-				}
-				if !send {
-					return nil
-				}
-			}
-
-			select {
-			case jobs <- job:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
+		return producer.produce(ctx, enumerator, jobs)
 	})
 
 	// Consumer workers: match, compute line/col, validate, write to DB in batches
@@ -449,7 +419,7 @@ func runScan(cmd *cobra.Command, args []string) error {
 				batch = append(batch, batchItem{
 					blobID:  job.blobID,
 					prov:    job.prov,
-					size:    int64(len(job.content)),
+					size:    job.size,
 					matches: matches,
 					locate:  job.known || len(matches) > 0 || matcher.HasPendingRetry(m, job.blobID),
 				})
@@ -485,12 +455,12 @@ func runScan(cmd *cobra.Command, args []string) error {
 	}
 
 	if verbose {
-		fmt.Fprintf(os.Stderr, "[scan] Scan complete: %d blobs, %d matches, %d findings\n", blobCount.Load(), matchCount.Load(), findingCount.Load())
+		fmt.Fprintf(os.Stderr, "[scan] Scan complete: %d blobs, %d matches, %d findings\n", producer.blobCount.Load(), matchCount.Load(), findingCount.Load())
 	}
 
 	duration := time.Since(startTime)
 	printScanStats(cmd, scanOutputFormat, scanOutputPath,
-		totalBytes.Load(), blobCount.Load(), matchCount.Load(), skippedCount.Load(), duration)
+		producer.totalBytes.Load(), producer.blobCount.Load(), matchCount.Load(), producer.skippedCount.Load(), duration)
 
 	return outputScanResults(cmd, s, rules, ruleMap)
 }
@@ -809,13 +779,14 @@ func enumConfigForTarget(target string) (enum.Config, error) {
 	}, nil
 }
 
-func createEnumerator(target string, useGit bool) (enum.Enumerator, error) {
+func createEnumerator(target string, useGit bool, cache enum.GitBlobCache) (enum.Enumerator, error) {
 	config, err := enumConfigForTarget(target)
 	if err != nil {
 		return nil, err
 	}
 
 	if useGit {
+		config.GitCache = cache
 		gitEnum := enum.NewGitEnumerator(config)
 		gitEnum.WalkAll = true
 		fsEnum := enum.NewFilesystemEnumerator(config)
@@ -912,14 +883,6 @@ func runRepoScan(cmd *cobra.Command, rt repoTarget) error {
 		CloneURL: cloneURL,
 	}}
 
-	cloneEnum := enum.NewCloneEnumerator(repos, enum.Config{
-		MaxFileSize: scanMaxFileSize,
-		IgnoreFile:  scanIgnoreFile,
-		NumReaders:  scanReaders,
-	})
-	cloneEnum.Git = scanGit
-	cloneEnum.Token = token
-
 	// Load rules
 	rules, err := loadRules(scanRulesPath, scanRulesInclude, scanRulesExclude, scanRuleset, scanIncludeNoisy)
 	if err != nil {
@@ -982,12 +945,19 @@ func runRepoScan(cmd *cobra.Command, rt repoTarget) error {
 	}
 	repoAccessibility := ResolveAccessibility(scanAccessibility, rt.FullPath, ghToken)
 
+	producer := scanProducer{store: s, matcher: m}
+	cloneEnum := enum.NewCloneEnumerator(repos, enum.Config{
+		MaxFileSize: scanMaxFileSize,
+		IgnoreFile:  scanIgnoreFile,
+		NumReaders:  scanReaders,
+		GitCache:    producer.gitCache(),
+	})
+	cloneEnum.Git = scanGit
+	cloneEnum.Token = token
+
 	ctx := context.Background()
 	var matchCount atomic.Int64
 	var findingCount atomic.Int64
-	var skippedCount atomic.Int64
-	var totalBytes atomic.Int64
-	var blobCount atomic.Int64
 	startTime := time.Now()
 
 	numWorkers := scanWorkers
@@ -1000,32 +970,7 @@ func runRepoScan(cmd *cobra.Command, rt repoTarget) error {
 
 	// Producer
 	g.Go(func() error {
-		defer close(jobs)
-		return cloneEnum.Enumerate(ctx, func(content []byte, blobID types.BlobID, prov types.Provenance) error {
-			totalBytes.Add(int64(len(content)))
-			blobCount.Add(1)
-
-			job := blobJob{content: content, blobID: blobID, prov: prov}
-			if scanIncremental {
-				send, skipped, err := incrementalJob(s, m, &job)
-				if err != nil {
-					return err
-				}
-				if skipped {
-					skippedCount.Add(1)
-				}
-				if !send {
-					return nil
-				}
-			}
-
-			select {
-			case jobs <- job:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
+		return producer.produce(ctx, cloneEnum, jobs)
 	})
 
 	// Consumer workers (same as runScan)
@@ -1108,7 +1053,7 @@ func runRepoScan(cmd *cobra.Command, rt repoTarget) error {
 				batch = append(batch, batchItem{
 					blobID:  job.blobID,
 					prov:    job.prov,
-					size:    int64(len(job.content)),
+					size:    job.size,
 					matches: matches,
 					locate:  job.known || len(matches) > 0 || matcher.HasPendingRetry(m, job.blobID),
 				})
@@ -1136,7 +1081,7 @@ func runRepoScan(cmd *cobra.Command, rt repoTarget) error {
 
 	duration := time.Since(startTime)
 	printScanStats(cmd, scanOutputFormat, scanOutputPath,
-		totalBytes.Load(), blobCount.Load(), matchCount.Load(), skippedCount.Load(), duration)
+		producer.totalBytes.Load(), producer.blobCount.Load(), matchCount.Load(), producer.skippedCount.Load(), duration)
 
 	return outputScanResults(cmd, s, rules, ruleMap)
 }
