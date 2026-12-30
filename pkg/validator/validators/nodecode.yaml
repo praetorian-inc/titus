@@ -1,0 +1,28 @@
+# pkg/validator/validators/nodecode.yaml
+# Nodecode API Key Validator
+#
+# GET /v1/usage authenticates the sk-nc- bearer token and returns account usage
+# metadata without billing any inference tokens. HTTP 200 confirms the key is
+# active; HTTP 401/403 indicates an invalid or revoked key.
+#
+# API documentation:
+#   https://nodecode.ai/docs/cyber
+
+validators:
+
+- name: nodecode-api-key
+  rule_ids:
+    - kingfisher.nodecode.1
+
+  http:
+    method: GET
+    url: "https://api.nodecode.ai/v1/usage"
+    auth:
+      type: bearer
+      secret_group: "key"
+    headers:
+      - name: "Accept"
+        value: "application/json"
+
+    success_codes: [200]
+    failure_codes: [401, 403]
