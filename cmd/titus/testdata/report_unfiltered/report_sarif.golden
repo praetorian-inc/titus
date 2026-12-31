@@ -4234,6 +4234,14 @@
               "helpUri": "https://developer.zendesk.com/api-reference/"
             },
             {
+              "id": "titus.aiapinetwork.1",
+              "name": "AI API (aiapi.network) API Key",
+              "shortDescription": {
+                "text": ""
+              },
+              "helpUri": "https://docs.aiapi.network"
+            },
+            {
               "id": "titus.http-json.1",
               "name": "HTTP Basic Authentication in JSON Header Record",
               "shortDescription": {

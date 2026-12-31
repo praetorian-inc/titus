@@ -1,0 +1,27 @@
+# pkg/validator/validators/aiapinetwork.yaml
+# AI API (aiapi.network) API Key Validator
+#
+# GET /v1/models lists the models the key may use and is not billed. The key is
+# checked first, so 200 means it is active and 401 means it is revoked or
+# invalid.
+#
+# API documentation: https://docs.aiapi.network/api-reference/models
+
+validators:
+
+- name: aiapinetwork-api-key
+  rule_ids:
+    - titus.aiapinetwork.1
+
+  http:
+    method: GET
+    url: "https://api.aiapi.network/v1/models"
+    auth:
+      type: bearer
+      secret_group: "key"
+    headers:
+      - name: "Accept"
+        value: "application/json"
+
+    success_codes: [200]
+    failure_codes: [401]
