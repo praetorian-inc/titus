@@ -1,0 +1,32 @@
+rules:
+
+- name: AI API (aiapi.network) API Key
+  id: titus.aiapinetwork.1
+  base_score: 65
+
+  # AI API (aiapi.network) serves models from several labs through one
+  # OpenAI-compatible endpoint, so a leaked key can spend its owner's prepaid
+  # balance on any model the key is allowed to use.
+  #
+  # Key shape: "aiapi_" followed by 40 lowercase letters and digits.
+  pattern: |
+    (?x)
+    \b
+    (?P<key>
+      aiapi_[a-z0-9]{40}
+    )
+    \b
+
+  categories: [api, secret]
+  min_entropy: 3.5
+
+  examples:
+  - 'export AI_API_KEY=aiapi_0123456789abcdefghijklmnopqrstuvwxyz0123'
+
+  negative_examples:
+  - "AI_API_KEY=aiapi_..."
+  - "AI_API_KEY=aiapi_short"
+
+  references:
+  - https://docs.aiapi.network
+  - https://docs.aiapi.network/api-reference/models
