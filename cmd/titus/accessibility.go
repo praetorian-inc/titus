@@ -30,6 +30,11 @@ func ResolveAccessibility(flag, target, token string) Accessibility {
 	return accessibility.Resolve(flag, target, token)
 }
 
+// ResolveRemoteAccessibility delegates to pkg/accessibility.ResolveRemote.
+func ResolveRemoteAccessibility(flag, remoteURL, token string) Accessibility {
+	return accessibility.ResolveRemote(flag, remoteURL, token)
+}
+
 // ApplyAccessibilityModifier delegates to pkg/accessibility.Apply.
 func ApplyAccessibilityModifier(score *types.Score) {
 	accessibility.Apply(score)
